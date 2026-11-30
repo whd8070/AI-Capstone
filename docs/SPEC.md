@@ -19,9 +19,9 @@
 | ① 기간 백테스트 | 선택한 결합 수식에 따른 기본 MOM+PAIR 비교, REPORT 반영 전략 NAV·Sharpe·MDD·변동성·비중/순위 CSV, 5개 신호 빠른 점검 | `src/diffusion/kr_report_web.py`, `kr_report_engine.py`, `kr_pair_cpu.py` |
 | ② 특정 매수일 포트폴리오 | 과거 KRX 매수일 기준 44종목의 신호, 새 슬리브 목표 비중·순위·리포트 근거·20거래일 시나리오. 로컬 해설 또는 AI 설명·독립 검증 | 동일 |
 | ③ 리포트 신규 수집 (선택) | PDF 다운로드, Claude/Codex를 선택해 리포트 구조화·검증·컨센서스 갱신. PDF만 수집하면 신호는 갱신되지 않음 | `agents/collection/`, `kr_report_collection.py` |
-| **④ 결합 수식 제안 (성향 조사)** | **초보 이용자를 위한 네 개 선택 질문·추가 메모 → Claude 에이전트가 수식/설명 제안 → 코드 검사·진단 및 최대 3회 재시도 → 규칙 기반 대체 → 사용자 수정·확정 → ①·② 계산에 적용** | `kr_formula_agent.py`, `kr_formula_survey.py`, `kr_formula_diag.py`, `kr_formula.py`, `kr_report_web.py` |
+| **④ 결합 수식 제안 (성향 조사)** | **초보 이용자를 위한 네 개 선택 질문·추가 메모 → 선택한 Codex/Claude 에이전트가 수식/설명 제안 → 코드 검사·진단 및 최대 3회 재시도 → 규칙 기반 대체 → 사용자 수정·확정 → ①·② 계산에 적용** | `kr_formula_agent.py`, `kr_formula_survey.py`, `kr_formula_diag.py`, `kr_formula.py`, `kr_report_web.py` |
 
-**제한:** ④의 Claude 에이전트 호출에는 로컬 Claude Code CLI 설치·로그인이 필요하다. 미연결 시 **규칙으로만 만들기 (LLM 없음)**를 사용할 수 있다. 제안 수식에 아직 성향 불일치가 있다면 경고를 표시하며, 수식 적용은 사용자 확정 후 이루어진다. 원본 프로그램은 실제로 구현된 이 동작을 따른다.
+**제한:** ④의 에이전트 호출에는 선택한 로컬 Codex 또는 Claude Code CLI 설치·로그인이 필요하다. 미연결 시 **규칙으로만 만들기 (LLM 없음)**를 사용할 수 있다. 제안 수식에 아직 성향 불일치가 있다면 경고를 표시하며, 수식 적용은 사용자 확정 후 이루어진다. 원본 프로그램은 실제로 구현된 이 동작을 따른다.
 
 ## 3. 모델·시점·수치 계약
 
@@ -47,17 +47,19 @@
 
 ### 4.2 출력·안전성
 
-- Claude Code CLI에 성향·추가 메모·진단 결과를 전달해 `{"formula":"…","explanation":"…"}` 구조화 응답을 받는다. 모델 환경 변수 `FA_CLAUDE_MODEL`의 기본값은 `haiku`이다.
+- 선택한 Codex 또는 Claude Code CLI에 성향·추가 메모·진단 결과를 전달해 `{"formula":"…","explanation":"…"}` 구조화 응답을 받는다. Claude 경로의 모델 환경 변수 `FA_CLAUDE_MODEL`의 기본값은 `haiku`이다.
 - `kr_formula.py`의 허용 변수는 `mom`, `pair`, `report`. 허용 연산은 `+ - * / **`, 비교 `> < >= <=`, 함수 `abs min max clip tanh sign pos where rank_z`. 임의 Python 표현식, 명령 실행, 잘못된 차원, 비유한 수치, 상수/복잡도 초과를 거부한다.
 - `kr_formula_diag.py`는 표본 순위 신호에 대한 영향 비중, 반영 방향, 기본 수식과의 순위 상관, 상위 10종목 중복, 상위 10종목 유지율을 계산한다. **백테스트 수익률을 보고 수식을 튜닝하지 않는다.**
 - `kr_formula_agent.propose`는 검사 실패나 성향 불일치를 이전 시도와 함께 다음 요청으로 보내고 **최대 3회** 시도한다. 검사 통과한 후보 중 성향 문제점이 가장 적은 수식을 제시한다. 성향 문제점이 남았다면 경고를 보여준다. 유효 후보가 없거나 LLM이 실패하면 `fallback_formula`로 대체한다. **형식상 유효한 제안이 곧 성향 100% 일치를 뜻하지 않는다.**
 - 사용자는 제안된 수식을 수정하거나 그대로 선택할 수 있고, `diagnose` 검사를 통과해야만 세션의 `kr_formula`에 저장된다. 수식 변경 시 기존 포트폴리오 화면의 오래된 계산 결과는 무효화하며, ①·②에서 새 수식을 사용한다.
 
+- 설명과 독립 검증에는 실제 적용 수식·점수 계산 모드 및 비교용 설정을 구분하여 전달한다. 날짜 규칙은 의사결정일 포함 및 매수일 제외로 표현한다. 관측된 고정 결합비 오인과 날짜 오인에 대한 코드 검사는 기존 게시 게이트를 강화하며, 실제 LLM 의미 정확도 전반을 증명하지 않는다.
+
 ### 4.3 역할 분리
 
 | 주체 | 책임 | 넘지 말아야 할 경계 |
 |---|---|---|
-| 수식 제안 에이전트 (Claude) | 성향·요청을 읽고 수식과 쉬운 설명 제안 | Python 코드 실행, 최종 비중 지정, 수익 보장 |
+| 수식 제안 에이전트 (Codex/Claude) | 성향·요청을 읽고 수식과 쉬운 설명 제안 | Python 코드 실행, 최종 비중 지정, 수익 보장 |
 | 수식 파서·진단기 (결정적 코드) | 문법·안전·표본 순위 영향 검증, 최종 적용 허용 | AI의 근거 없는 주장을 사실로 인정 |
 | PAIR/REPORT·포트폴리오 엔진 (코드) | 신호 계산, 경로 추론, 위험 기반 최적화·백테스트 | 미래 시점 자료 사용 |
 | 수집 에이전트 | 보고서 원문을 구조화하고 근거 기록 | 출처 없는 사실 생성 |
@@ -78,20 +80,20 @@
 | **AC-07g** | 근거 없는 `warn`으로 게시 게이트를 우회하지 않는다 | 골든 + 오프라인 Evals(형식·게이트) |
 | **AC-10a** | 기본 결합 수식의 점수 계산이 직접 계산과 일치 | `test_kr_formula.py` |
 | **AC-10c** | 허용된 수식만 계산하고 코드 주입·비유한 값·잘못된 차원을 거부 | `test_kr_formula.py` |
-| **AC-12a** | 네 문항·메모 → Claude 제안 → 코드 검사·진단. 원문 요청은 명령으로 실행하지 않음 | `test_kr_formula_agent.py`(모의 모델), UI 구현 확인 |
+| **AC-12a** | 네 문항·메모 → Codex/Claude 제안 → 코드 검사·진단. 원문 요청은 명령으로 실행하지 않음 | `test_kr_formula_agent.py`(모의 모델), UI 구현 확인 |
 | **AC-12b** | 실패나 성향 불일치에 피드백·재시도(최대 3회), 불능 시 규칙 기반 대체 | `test_kr_formula_agent.py`(모의 모델) |
 | **AC-12c** | 수식 검사 후 사용자 확정 → 백테스트·포트폴리오에 적용, 이전 포트폴리오 재계산 요구 | `kr_report_web.py` 연결 확인, 실제 웹 수동 E2E 별도 |
 
-**실제 LLM 정확도 측정 범위 밖:** P30(출처 없는 주장 30건 중 27건 이상 거부), M30(왜곡 30건 중 24건 이상 거부), G30(정상 30건 중 27건 이상 유지)은 **정의된 시험 목표**다. 현재 자동 평가의 **모의 검증기 36건 결과로 실제 모델 성능을 인증하지 않는다**. 사람 검토 정답과 실제 CLI 측정 결과가 없는 상태에서는 실측 통과를 표시하지 않는다.
+**실제 LLM 정확도 측정 범위 밖:** P30(출처 없는 주장 30건 중 27건 이상 거부), M30(왜곡 30건 중 24건 이상 거부), G30(정상 30건 중 27건 이상 유지)은 **정의된 시험 목표**다. 현재 자동 평가의 **통합 회귀·공격 50건 결과로 실제 모델 성능을 인증하지 않는다**. 사람 검토 정답과 실제 CLI 측정 결과가 없는 상태에서는 실측 통과를 표시하지 않는다.
 
 ## 6. 결정적 검증·Evals 제출 증거
 
 - 골든 케이스: [`tests/harness/golden_cases.yaml`](../tests/harness/golden_cases.yaml) 26건(설명 12 + 수식 14), 하니스는 [`test_verification_golden.py`](../tests/test_verification_golden.py)와 [`test_formula_golden.py`](../tests/test_formula_golden.py)이다. 정상·경계·금지 입력에 AC를 연결한다.
 - 오답 주입: `tests/test_evals_runner_mutation.py` 및 골든 하니스의 결함 주입 테스트. 정답을 바꾸지 않고 실패 검출 여부 확인.
-- Evals: [설계](../evals/EVAL_DESIGN.md), 설명 [36건](../evals/evalset.jsonl)·[러너](../evals/run_evals.py), 수식 [24건](../evals/formula_evalset.jsonl)·[러너](../evals/run_formula_evals.py), [결과 JSON·이력](../evals/results/).
+- Evals: [설계](../evals/EVAL_DESIGN.md), 통합 회귀·공격 [50건](../evals/evalset.jsonl)·[러너](../evals/run_evals.py), 수식 [24건](../evals/formula_evalset.jsonl)·[러너](../evals/run_formula_evals.py), [결과 JSON·이력](../evals/results/).
 - 수식 제안 회귀: `src/diffusion/test_kr_formula.py`, `src/diffusion/test_kr_formula_agent.py`. 가짜 LLM 응답으로 안전성·수정 요청·규칙 기반 대체 동작을 자동 검사하며 실서비스 모델 품질 측정과 구분한다.
 - 자동 재현: `.github/workflows/evals-ci.yml` GitHub Actions. 실제 CI 성공 여부는 해당 실행의 로그와 커밋 기준으로 기록한다.
-- E2E 사용자 동선: `README.md`와 `docs/FINAL_SUBMISSION.md`. 로컬 Claude 로그인, 시세·체크포인트·수집 상태가 달라질 수 있으므로 GUI 완료 및 품질을 자동 테스트 통과만으로 단정하지 않는다.
+- E2E 사용자 동선: `README.md`와 `docs/FINAL_SUBMISSION.md`. 로컬 Codex/Claude 로그인, 시세·체크포인트·수집 상태가 달라질 수 있으므로 GUI 완료 및 품질을 자동 테스트 통과만으로 단정하지 않는다.
 
 ## 7. 평가용 시나리오
 

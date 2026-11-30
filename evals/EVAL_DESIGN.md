@@ -20,7 +20,7 @@
 
 | 평가 | 데이터셋 | 케이스 구성 | 실행 |
 |---|---|---|---|
-| 설명 검증 게이트 | [evalset.jsonl](evalset.jsonl) | **36건**: 정상 8, 경계 10, 실패 10, 금지 8 | [run_evals.py](run_evals.py) |
+| 통합 회귀·공격 | [evalset.jsonl](evalset.jsonl) | **50건**: 정상 8, 경계 10, 실패 17, 금지 8, 공격 7 | [run_evals.py](run_evals.py) |
 | 수식 제안 루프 | [formula_evalset.jsonl](formula_evalset.jsonl) | **24건**: 정상 6, 경계 6, 실패 6, 금지 6 | [run_formula_evals.py](run_formula_evals.py) |
 | 결정적 골든 | [golden_cases.yaml](../tests/harness/golden_cases.yaml) | **26건**: 설명 12 + 수식 14 | [설명 하니스](../tests/test_verification_golden.py), [수식 하니스](../tests/test_formula_golden.py) |
 
@@ -47,10 +47,12 @@ python evals/run_evals.py --change "manual reproduction" --golden "26 golden cas
 
 [자동 평가 워크플로](../.github/workflows/evals-ci.yml)는 새 결과를 Actions Artifact로 보존하고, **평가한 소스 커밋이 여전히 최신 `main`일 때만** 결과 JSON·CSV를 Git에 커밋합니다. 더 새로운 커밋이 존재하면 오래된 실행 결과를 푸시하지 않습니다.
 
+2026-11-30에는 실제 요청에서 확인한 F-LIVE-06/07을 추가하고 같은 50건·판정 계약에서 기준점 3회 48/50, R6 49/50, R7 49/50(정상 문장 과잉 거부로 되돌림), R8 50/50을 측정했다. 정상·경계·금지 및 모의 공격 7건은 악화되지 않았다. 새 사례는 실제 계산 사실 전달 및 관측된 상충 설명에 대한 코드 게이트를 검사하며, 전체 LLM 정확도는 측정하지 않는다. [이력](results/history.csv) · [실사용 증거](../docs/reviews/FINAL_LLMOPS_EVIDENCE.md).
+
 ## 4. Judge 및 측정 제외 범위
 
 현재는 **코드 채점만 사용**합니다. [judge_prompt.md](judge_prompt.md)는 미사용 설계안으로, 별도 사람 라벨과 일치율을 측정하지 않았기 때문에 `judge_labels.jsonl`이나 judge 정확도를 제출하지 않습니다.
 
-P30·M30·G30(실제 LLM의 주장 검증), TIME50·EXTRACT100·REPORT20(별도 수치 시험)은 이번 오프라인 60건으로 실측했다고 주장하지 않습니다. 실제 모델의 성향 적합도·초보자 사용성·투자 성과도 해당 Evals의 측정 대상이 아닙니다.
+P30·M30·G30(실제 LLM의 주장 검증), TIME50·EXTRACT100·REPORT20(별도 수치 시험)은 현재 오프라인 74건으로 실측했다고 주장하지 않습니다. 실제 모델의 성향 적합도·초보자 사용성·투자 성과도 해당 Evals의 측정 대상이 아닙니다.
 
 결함 주입 기록: [설명 하니스](../docs/prompts/delegation_verification_golden.md) · [수식 하니스](../docs/prompts/delegation_formula_golden.md) · [Evals 러너](../docs/prompts/delegation_evals.md).

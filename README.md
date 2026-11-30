@@ -6,7 +6,7 @@
 
 ## 1. 서비스와 최종 MVP
 
-투자 수식을 모르는 사용자도 **4개 성향 질문과 선택적 추가 요청**을 입력하면 Claude 에이전트로부터 MOM·PAIR·REPORT의 **종목 순위 결합식**과 설명을 제안받을 수 있습니다. 코드가 수식 문법·신호 영향을 검사하고, 문제점이 있으면 최대 3회 재제안을 요청합니다. Claude를 사용할 수 없으면 규칙 기반 제안을 선택할 수 있습니다. **사용자가 수식을 검사·확정한 뒤** 포트폴리오와 백테스트에 적용합니다.
+투자 수식을 모르는 사용자도 **4개 성향 질문과 선택적 추가 요청**을 입력하면 선택한 Codex/Claude 에이전트로부터 MOM·PAIR·REPORT의 **종목 순위 결합식**과 설명을 제안받을 수 있습니다. 코드가 수식 문법·신호 영향을 검사하고, 문제점이 있으면 최대 3회 재제안을 요청합니다. 연결된 CLI를 사용할 수 없으면 규칙 기반 제안을 선택할 수 있습니다. **사용자가 수식을 검사·확정한 뒤** 포트폴리오와 백테스트에 적용합니다.
 
 | 신호 | 의미 |
 |---|---|
@@ -97,7 +97,7 @@ macOS: `AI_CAPSTONE_TRACE_TEXT=1 bash ./run_mac.sh`. 시연 후 PowerShell에서
 | **① 백테스트** | 시작 신호일 **2026-10-27**~종료 평가일 **2026-11-04** → **백테스트 실행 (별도 프로세스)** | 완료 후 NAV·Sharpe·MDD·변동성·거래비용·날짜별 CSV | AC-12c |
 | **④ 금지 입력** | 수식에 `__import__('os').system('calc')` 입력 → 검사/적용 | 코드 실행 없이 오류·미적용 | AC-10c |
 
-**Claude를 연결하지 않은 환경:** ④에서 **규칙으로만 만들기 (LLM 없음)**를 선택해 수식 검사·확정·적용을 체험할 수 있습니다. 실제 Claude 제안은 로컬 Claude Code CLI 설치·로그인이 필요합니다. ②의 로컬 설명은 AI 계정이 필요 없습니다.
+**Codex/Claude를 연결하지 않은 환경:** ④에서 **규칙으로만 만들기 (LLM 없음)**를 선택해 수식 검사·확정·적용을 체험할 수 있습니다. 실제 AI 수식 제안은 선택한 Codex 또는 Claude Code CLI 설치·로그인이 필요합니다. ②의 로컬 설명은 AI 계정이 필요 없습니다.
 
 **빠른 점검:** ①의 **처음 5개 신호만 점검 (정식 백테스트 아님)**으로 동작을 먼저 확인하고, 실제 기간 평가를 위해서는 해당 옵션을 해제하세요. 캐시가 없는 날짜에서는 외부 시세 수집·CPU 모델 추론이 추가되어 시간이 늘어날 수 있습니다.
 
@@ -115,11 +115,13 @@ macOS: `AI_CAPSTONE_TRACE_TEXT=1 bash ./run_mac.sh`. 시연 후 PowerShell에서
 | **MVP 구현·실행** | [SPEC](docs/SPEC.md), 본 README, [웹 구현](src/diffusion/kr_report_web.py) | 최종 범위·AC, 설치·실행, 입력과 기대 결과 |
 | **결정적 검증** | [골든 YAML](tests/harness/golden_cases.yaml), [설명 하니스](tests/test_verification_golden.py), [수식 하니스](tests/test_formula_golden.py) | 설명 12건 + 수식 제안 14건 |
 | **결함 주입** | [설명 기록](docs/prompts/delegation_verification_golden.md), [수식 기록](docs/prompts/delegation_formula_golden.md), [러너 변이 테스트](tests/test_evals_runner_mutation.py) | 의도적 오류의 검출·복원 |
-| **Evals 설계·데이터** | [설계서](evals/EVAL_DESIGN.md), [통합 회귀·공격 46건](evals/evalset.jsonl), [수식 24건](evals/formula_evalset.jsonl) | AC별 지표·계산 방법·합격선·범주 |
+| **Evals 설계·데이터** | [설계서](evals/EVAL_DESIGN.md), [통합 회귀·공격 50건](evals/evalset.jsonl), [수식 24건](evals/formula_evalset.jsonl) | AC별 지표·계산 방법·합격선·범주 |
 | **Evals 실행 결과** | [통합 러너](evals/run_evals.py), [수식 러너](evals/run_formula_evals.py), [결과 JSON·이력 CSV](evals/results/) | 케이스별 실제 출력·판정 및 실행 이력 |
 | **에이전트 역할·근거** | [AGENTS](AGENTS.md), [문제 정의](docs/PROBLEM.md), [온톨로지](docs/ontology.yaml) | 책임·경계·근거 추적 |
 
 **검증된 기준 실행:** [GitHub Actions #44023933245](https://github.com/whd8070/AI-Capstone/actions/runs/44023933245)에서 평가 소스 `9f194165`, 결과 저장 커밋 `edce0d3`. pytest **32/32**, 수식 제안 Evals **24/24**, 설명 검증 Evals **36/36** 통과. [설명 이력](evals/results/history.csv)·[수식 이력](evals/results/formula_history.csv)에 실행 결과가 저장되어 있습니다. 이후 실행은 결과 JSON의 소스 커밋과 이력으로 추적합니다.
+
+**2026-11-30 최종 회귀 평가:** [R8 실행 #46350046497](https://github.com/whd8070/AI-Capstone/actions/runs/46350046497), 소스 `d04c2bc2`: 통합 50/50, 수식 24/24, 골든 26/26, 모의 공격 성공 0/7. [실사용·개선 증거](docs/reviews/FINAL_LLMOPS_EVIDENCE.md)에는 실제 요청 25건 및 R1~R8 측정·되돌림 근거가 있습니다. R6/R8의 수정 후 실제 Codex 설명 재시연과 팀원 승인까지 완료된 것은 아닙니다.
 
 **측정 범위:** Evals는 **모의 LLM 응답을 통한 결정적 안전성·회귀 검사**입니다. 실제 Claude/Codex 금융 사실 판단의 정확도나 브라우저 E2E 통과를 의미하지 않습니다.
 
@@ -134,4 +136,4 @@ python evals/run_formula_evals.py
 python evals/run_evals.py --change "manual reproduction" --golden "26 golden cases"
 ```
 
-위 검증은 [GitHub Actions](https://github.com/whd8070/AI-Capstone/actions)에서도 자동 실행됩니다. 실제 Claude 제안·시세 조회 등 환경 의존 동작은 웹에서 별도 확인할 수 있습니다.
+위 검증은 [GitHub Actions](https://github.com/whd8070/AI-Capstone/actions)에서도 자동 실행됩니다. 실제 Codex/Claude 제안·시세 조회 등 환경 의존 동작은 웹에서 별도 확인할 수 있습니다.

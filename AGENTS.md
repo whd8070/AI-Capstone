@@ -6,7 +6,7 @@
 
 ## 1. 제품의 최종 흐름
 
-초보 투자자가 **4개 성향 선택 + 선택적 추가 요청**으로 자신에게 맞는 MOM/PAIR/REPORT 결합 **순위 수식**을 만들 수 있다. Claude 에이전트가 수식을 제안하지만 Python이 검사·진단하며, 사용자가 확인·확정해야 백테스트와 포트폴리오에 적용된다. 리포트·확산모델·위험 최적화·설명·독립 검증이 로컬 웹에서 연결된다.
+초보 투자자가 **4개 성향 선택 + 선택적 추가 요청**으로 자신에게 맞는 MOM/PAIR/REPORT 결합 **순위 수식**을 만들 수 있다. 선택한 Codex/Claude 에이전트가 수식을 제안하지만 Python이 검사·진단하며, 사용자가 확인·확정해야 백테스트와 포트폴리오에 적용된다. 리포트·확산모델·위험 최적화·설명·독립 검증이 로컬 웹에서 연결된다.
 
 `README.md`에 표시한 네 탭이 구현된 MVP의 전부다.
 1. ① 기간 백테스트
@@ -22,7 +22,7 @@
 |---|---|---|
 | Streamlit UI | `src/diffusion/kr_report_web.py` | 탭, 설정, 수식 확정, 결과 표시, 이전 결과 무효화 |
 | 투자성향 정의 | `kr_formula_survey.py` | 네 질문, 기본값, 성향 진단, 규칙 기반 수식 |
-| **수식 제안 에이전트** | `kr_formula_agent.py`, `kr_formula_prompt.md` | Claude JSON 수식/설명 생성, 최대 3회 수정 요청, 호출 실패 시 대체 |
+| **수식 제안 에이전트** | `kr_formula_agent.py`, `kr_formula_prompt.md` | Codex/Claude JSON 수식/설명 생성, 최대 3회 수정 요청, 호출 실패 시 대체 |
 | 수식 계산 | `kr_formula.py` | AST 화이트리스트 검사·안전 평가, 종목별 신호 |
 | 수식 진단 | `kr_formula_diag.py`, `kr_formula_sample_signals.csv` | 신호 영향 비중·반영 방향·순위 비교; 과거 수익률 사용 금지 |
 | STABLE/PAIR/REPORT 및 최적화 | `kr_pair_cpu.py`, `kr_report_engine.py` | 동결 모델, 20일 시나리오, 순위 신호, 비중·백테스트 |
@@ -36,7 +36,7 @@
 ## 3. 수식 제안 에이전트의 금지·허용
 
 - 네 문항은 모멘텀/PAIR 신뢰, REPORT 신뢰, REPORT 반영 조건, 상충 신호 처리 방식이다. 추가 메모는 **최대 300자**, 실행 명령이 아닌 비신뢰 참고 자료다.
-- Claude 모델의 응답은 `formula`와 `explanation`만 포함하는 JSON으로 받는다. 허용 변수는 `mom pair report`뿐이며, 수식에 Python 임의 실행·시스템 접근을 허용하지 않는다.
+- Codex/Claude 모델의 응답은 `formula`와 `explanation`만 포함하는 JSON으로 받는다. 허용 변수는 `mom pair report`뿐이며, 수식에 Python 임의 실행·시스템 접근을 허용하지 않는다.
 - `kr_formula.py`는 AST 허용 목록만 평가한다. 미허용 함수·문법, 무한대/NaN, 과도한 크기, 일정 이상의 복잡도, 모든 종목이 같은 값이 되는 수식을 거절한다.
 - `kr_formula_diag.py`의 신호 영향/순위 검사는 **표본 신호**로 수행한다. 과거 투자성과 최적화를 통해 에이전트가 수식을 조정하게 하지 않는다.
 - 오류나 성향 불일치는 다음 호출의 피드백에 포함하고 **최대 3회** 제안한다. 검사 통과 후보 중 가장 나은 것을 표시한다. 성향 경고가 남으면 반드시 **경고를 사용자에게 표시**한다. 유효 수식 없음/CLI 불가 시 규칙 기반 대체를 표시한다.
@@ -60,6 +60,7 @@
 - 설명은 선정 이유, 리포트 근거, 비중 결정, 위험관리, 불확실성의 5개 영역을 유지한다.
 - 설명이 검증에서 거부·미판정·호출 오류이면 AI 문장을 승인하지 않는다. 승인되지 않으면 로컬 설명으로 대체하고 `LOCAL_RULE_ONLY`와 이유를 보여준다.
 - 사실 근거 ID, 기간, 종목, 수치에 없는 주장을 생성/통과시키지 않는다. `PASS`는 검증 상태이지 예측 성공 보장이 아니다.
+- 실제 적용 수식과 비교용 설정값을 분리하고, 설명·검증 에이전트에 동일한 계산 사실을 제공한다. 의사결정일 당일 자료는 포함 가능하고 매수일 당일 및 이후는 제외한다. 관측된 수식·날짜 오인 표현은 결정적 검사에서도 차단한다. 이 검사는 모든 자연어 오류의 완전한 판별을 보장하지 않는다.
 - 에이전트 생성 설명이나 근거 검증을 이유로 포트폴리오 비중을 변경하지 않는다.
 
 ## 5. 개발용 코딩 에이전트의 작업 규칙
@@ -78,11 +79,11 @@
 |---|---|---|
 | 수식 파서·수식 제안 루프 | `cd src/diffusion` 후 `python -m unittest -v test_kr_formula test_kr_formula_agent` | 모의 Claude 응답 기반 문법·거부·피드백·대체·성향 테스트 |
 | 골든·오답 주입 | `python -m pytest -q tests/test_verification_golden.py tests/test_formula_golden.py tests/test_evals_runner_mutation.py` | 설명 12·수식 14 골든 및 결함 주입 |
-| 오프라인 Evals | `python evals/run_evals.py --change "review"`, `python evals/run_formula_evals.py` | 설명 36건·수식 24건, 모의 LLM 기반 결정적 평가 |
+| 오프라인 Evals | `python evals/run_evals.py --change "review"`, `python evals/run_formula_evals.py` | 통합 회귀·공격 50건·수식 24건, 모의 LLM 기반 결정적 평가 |
 | CI | `.github/workflows/evals-ci.yml` | 실행별 Artifact 보관. 해당 실행 소스가 최신 `main`이면 결과 JSON·CSV도 Git에 추가 |
-| 실제 UI·Claude 사용 | `README.md` 체험 시나리오 | 사람이 로컬 웹에서 별도 확인할 항목 |
+| 실제 UI·Codex/Claude 사용 | `README.md` 체험 시나리오 | 사람이 로컬 웹에서 별도 확인할 항목 |
 
-현재 36개 오프라인 Evals가 통과하더라도 **실제 Claude/Codex의 의미 검증 정확도, 외부 시세 실행 가능성, GUI 전 과정을 증명하지 않는다**. 실측되지 않은 항목을 완료라고 기재하지 않는다.
+현재 50개 오프라인 Evals가 통과하더라도 **실제 Claude/Codex의 의미 검증 정확도, 외부 시세 실행 가능성, GUI 전 과정을 증명하지 않는다**. 실측되지 않은 항목을 완료라고 기재하지 않는다.
 
 ## 7. 문서 변경 원칙
 
