@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -11,11 +12,99 @@ import streamlit as st
 import kr_product as product
 import kr_formula_agent as agent
 import kr_formula_diag as diag
+from kr_cli_onboarding import launch_terminal, onboarding_hint
 from kr_formula_survey import QUESTIONS, check_expectations
 
 
+PAGES = {
+    "home": "홈",
+    "design": "나만의 전략 만들기",
+    "research": "과거 투자 성과 확인",
+    "portfolio": "추천 종목·비중 받기",
+    "connection": "AI 연결 설정",
+    "advanced": "고급 분석 (기존 ①~④)",
+}
+TASKS = {
+    "design": ("어떤 정보를 믿고 투자할지 정해 보세요.", "성향에 맞는 투자 기준을 제안받고 이름을 붙여 저장합니다.", "새 전략 만들기"),
+    "research": ("이 전략의 과거 성과가 궁금한가요?", "기간을 선택해 수익률, 변동성, 손실 위험을 비교합니다.", "성과 확인하기"),
+    "portfolio": ("어떤 종목을 얼마나 담을지 알고 싶나요?", "매수일의 추천 비중과 AI가 설명하는 선정 이유·위험을 확인합니다.", "포트폴리오 받기"),
+}
+
+
+def go(page):
+    st.session_state["app_page"] = page
+
+
+def remember_inputs():
+    """Keep editable inputs when their page is not mounted; never keep button state."""
+    keys = ("product_library_pick", "product_design_mode", "product_buy", "product_period",
+            "product_end", "product_start", "product_explain_backend")
+    suffixes = ("base", "trust", "report_use", "conflict", "note", "method", "backend", "name", "formula")
+    for key in list(st.session_state):
+        if key in keys or (key.startswith("product_design_") and
+                           key.endswith(suffixes) and not key.endswith("draft")):
+            st.session_state[key] = st.session_state[key]
+
+
 def _label(item):
-    return f"{item['name']} · v{item['version']} · {item['id'][:6]}"
+    return f"{item['name']} · v{item['version']}"
+
+
+def _option_label(item):
+    return _label(item) if item["id"] == "default" else f"{_label(item)} · {item['id'][:6]}"
+
+
+def _connection_link(key):
+    st.button("AI 연결 설정으로 이동", key=key, on_click=go, args=("connection",))
+
+
+def connection_page(project, get_llm_status):
+    st.title("AI 연결 설정")
+    st.caption("AI에게 전략을 제안받거나 포트폴리오의 선정 이유를 설명받으려면 한 가지 AI를 연결하세요.")
+    st.info("이미 연결된 모델이 있다면 추가 설치는 필요 없습니다. 계정 인증은 공식 CLI에서만 진행하며 이 화면에서 비밀번호나 토큰을 받지 않습니다.")
+    if st.button("연결 상태 다시 확인", type="primary", key="product_connection_recheck"):
+        get_llm_status.clear()
+        st.session_state.pop("product_connection_snapshot", None)
+    with st.spinner("AI 설치 및 로그인 상태 확인 중"):
+        states = get_llm_status()
+    st.session_state["product_connection_snapshot"] = states
+    for col, key, name, desc in zip(st.columns(2), ("codex", "claude"), ("Codex", "Claude"),
+                                    ("OpenAI의 Codex CLI", "Anthropic의 Claude Code CLI")):
+        with col:
+            with st.container(border=True):
+                st.subheader(name)
+                st.caption(desc)
+                state = states[key]
+                if state.get("ready"):
+                    st.success("연결 완료 · 사용 가능")
+                else:
+                    st.warning(state.get("message", "상태 확인 실패"))
+                    st.caption(onboarding_hint(key, state))
+                    if os.name == "nt":
+                        a, b = st.columns(2)
+                        for cell, action, label, disabled in [
+                            (a, "install", "설치 창 열기", state.get("state") == "not_logged_in"),
+                            (b, "login", "로그인 창 열기", state.get("state") == "not_installed"),
+                        ]:
+                            if cell.button(label, key=f"product_cli_{key}_{action}", disabled=disabled):
+                                try:
+                                    st.info(launch_terminal(key, action, project))
+                                except Exception as exc:
+                                    st.error(f"창을 열지 못했습니다: {exc}")
+                    else:
+                        st.caption("터미널에서 설치와 로그인을 완료한 뒤 상태를 다시 확인하세요.")
+    st.caption("설치·로그인을 완료한 뒤 이 페이지에서 연결 상태 다시 확인을 누르세요. 연결은 전략 제안과 AI 포트폴리오 설명에 공통으로 반영됩니다.")
+    with st.expander("직접 설치·로그인 / 문제 해결"):
+        st.markdown("**Windows · Codex**")
+        st.code("irm https://chatgpt.com/codex/install.ps1 | iex\ncodex login\ncodex login status", language="powershell")
+        st.markdown("**Windows · Claude**")
+        st.code("winget install --id Anthropic.ClaudeCode --exact\nclaude auth login\nclaude auth status", language="powershell")
+        st.markdown("**macOS**")
+        st.code("npm install -g @openai/codex\ncodex login\n# Claude: bash ./setup_claude_mac.sh\nclaude auth login", language="bash")
+        st.caption("VS Code 확장 로그인과 CLI 로그인은 별개일 수 있습니다. 연결 문제가 계속되면 웹 서버를 재시작하세요.")
+    a,b = st.columns(2)
+    a.button("전략 만들기로 이동", key="product_connected_design", on_click=go, args=("design",), use_container_width=True)
+    b.button("추천 종목·비중 받기", key="product_connected_portfolio", on_click=go, args=("portfolio",), use_container_width=True)
 
 
 def _diagnosis(formula, profile):
@@ -30,23 +119,30 @@ def _diagnosis(formula, profile):
 
 
 def _design(project, active, connected_agents, display_agent):
-    st.subheader("전략 설계")
-    st.caption("수식 제안 및 저장만 실행합니다. 백테스트와 포트폴리오는 별도로 요청하세요.")
+    st.title("나만의 전략 만들기")
+    st.caption("투자 성향을 선택하면 종목을 고르는 기준을 제안합니다. 전략을 저장해 언제든 재사용할 수 있어요.")
     mode = st.radio("설계 방식", ["새 전략", "선택 전략 수정", "선택 전략 복제"], horizontal=True,
                     key="product_design_mode")
     prefix = "product_design_" + active["id"] + "_" + str(["새 전략", "선택 전략 수정", "선택 전략 복제"].index(mode))
     origin = product.DEFAULT if mode == "새 전략" else active
+    st.markdown("#### 1. 나의 투자 성향")
     profile = {}
     for q in QUESTIONS:
         labels = dict(q["options"])
         profile[q["key"]] = st.radio(q["text"], list(labels), index=list(labels).index(origin["profile"][q["key"]]),
                                     format_func=labels.get, horizontal=True, key=prefix + q["key"])
     note = st.text_area("추가 투자 요청", value=origin["note"], max_chars=300, key=prefix+"note")
-    use_ai = st.checkbox("AI로 전략 제안받기", key=prefix+"ai", value=False)
-    choices = connected_agents() if use_ai else []
-    backend = st.selectbox("AI 에이전트", choices, format_func=display_agent, key=prefix+"backend") if choices else None
-    if use_ai and not choices:
-        st.info("연결된 CLI가 없습니다. 고급 분석의 리포트 수집에서 로그인하거나 규칙 기반으로 제안받으세요.")
+    st.markdown("#### 2. 전략 제안받기")
+    choices = connected_agents()
+    method = st.radio("제안 방법", ["AI 맞춤 제안", "규칙 기반 (AI 없이)"],
+                      index=0 if choices else 1, horizontal=True, key=prefix+"method")
+    use_ai = method == "AI 맞춤 제안"
+    backend = st.selectbox("사용할 AI", choices, format_func=display_agent, key=prefix+"backend") if use_ai and choices else None
+    if not choices:
+        st.info("AI 연결이 필요하면 아래에서 설정하세요. 연결 없이 규칙 기반 제안을 사용할 수 있습니다.")
+        _connection_link(prefix+"connect")
+    elif not use_ai:
+        st.caption("추가 요청은 AI 제안에서만 반영됩니다. 규칙 기반은 네 가지 성향 선택을 사용합니다.")
     draft_key = prefix+"draft"
     formula_key = prefix+"formula"
     if st.button("전략 제안받기" if use_ai else "규칙으로 전략 만들기",
@@ -69,11 +165,23 @@ def _design(project, active, connected_agents, display_agent):
             st.info(result["stop_reason"])
         for issue in result.get("issues", []):
             st.warning(issue)
+    st.markdown("#### 3. 투자 기준 확인 및 저장")
+    if draft:
+        info = draft["result"]["diag"]
+        for col, (label, key) in zip(st.columns(3), [("시장 흐름","mom"), ("AI 전망","pair"), ("리포트","report")]):
+            col.metric(label, f"{info['share'][key]:.0%}")
+        st.caption("제안 수식의 표본 순위 영향도입니다. 투자 비중이 아닙니다.")
+    else:
+        st.info("위에서 전략을 제안받거나 기존 수식을 직접 수정할 수 있습니다.")
     name = st.text_input("전략 이름", value="" if mode == "새 전략" else origin["name"] + (" 복제" if mode == "선택 전략 복제" else ""),
-                         max_chars=80, key=prefix+"name")
-    formula = st.text_area("결합 수식 (직접 수정 가능)", value=origin["formula"], max_chars=300,
-                           key=formula_key, height=95)
-    if st.button("수식 검사", key=prefix+"check"):
+                         placeholder="예: 리포트 보수형", max_chars=80, key=prefix+"name")
+    with st.expander("결합 수식 보기·직접 수정", expanded=True):
+        formula = st.text_area("종목 순위 계산 수식", value=origin["formula"], max_chars=300,
+                               key=formula_key, height=95)
+        st.caption("수식은 종목을 고르는 기준이며 투자 비중을 직접 정하지 않습니다.")
+    if draft and draft["result"]["formula"].strip() != formula.strip():
+        st.warning("제안 수식이 수정되었습니다. 위의 제안 설명과 영향도는 수정 전 수식의 값입니다.")
+    if st.button("수식 안전성·영향도 검사", key=prefix+"check"):
         import kr_trace as trace
         with trace.Trace("formula_check", {"surface":"product", "formula":trace.formula(formula)}) as tr:
             try:
@@ -83,7 +191,7 @@ def _design(project, active, connected_agents, display_agent):
             except Exception as exc:
                 tr.finish("rejected", {"accepted":False}, error=exc)
                 st.error(str(exc))
-    if st.button("검사 후 새 버전 저장 및 선택", type="primary", key=prefix+"save"):
+    if st.button("검사 후 내 전략에 저장", type="primary", key=prefix+"save", use_container_width=True):
         try:
             matching = draft and draft["profile"] == profile and draft["note"] == note and draft["result"]["formula"].strip() == formula.strip()
             explanation = draft["result"]["explanation"] if matching else (
@@ -94,66 +202,89 @@ def _design(project, active, connected_agents, display_agent):
             product.activate(st.session_state, record)
             st.session_state["product_pending_selection"] = record["id"]
             st.session_state["product_notice"] = "전략 저장 완료. " + ("성향 경고: " + " / ".join(issues) if issues else "")
+            st.session_state["product_go_home"] = True
             st.rerun()
         except Exception as exc:
             st.error(f"저장 실패: {exc}")
 
 
 def _portfolio(project, active, default_day, settings, eng, jobs, connected_agents, display_agent):
-    st.subheader("맞춤 포트폴리오")
-    st.caption("선택 전략으로 해당 매수일의 신규 1개 슬리브 목표 비중을 계산합니다. 전체 계좌 비중이 아닙니다.")
-    date = st.date_input("매수일 (실제 KRX 거래일)", value=default_day, max_value=dt.date.today(), key="product_buy")
-    key = product.result_key(active, date, settings)
-    if st.button("포트폴리오 생성", type="primary", key="product_generate"):
-        try:
-            with st.status("포트폴리오 계산 중", expanded=True) as status:
-                line = st.empty()
-                product.generate(st.session_state, active, date, settings, eng, project, progress=line.info)
-                status.update(label="수치 포트폴리오 준비 완료", state="complete", expanded=False)
-        except Exception as exc:
-            st.error(f"계산 실패: {exc}")
+    st.title("추천 종목·비중 받기")
+    st.caption("선택한 전략을 기준으로 어떤 종목을 얼마나 담을지 계산하고, 선정 이유와 위험을 AI 분석으로 확인합니다.")
+    with st.container(border=True):
+        st.markdown("#### 1. 포트폴리오 기준일")
+        date = st.date_input("매수일 (실제 KRX 거래일)", value=default_day, max_value=dt.date.today(), key="product_buy")
+        st.caption("매수일 직전 거래일까지의 정보 사용 · 신규 1개 슬리브 내부 비중(전체 계좌 비중 아님)")
+        key = product.result_key(active, date, settings)
+        if st.button("추천 종목 및 비중 계산", type="primary", key="product_generate", use_container_width=True):
+            try:
+                with st.status("포트폴리오 계산 중", expanded=True) as status:
+                    line = st.empty()
+                    product.generate(st.session_state, active, date, settings, eng, project, progress=line.info)
+                    status.update(label="추천 종목 및 비중 계산 완료", state="complete", expanded=False)
+            except Exception as exc:
+                st.error(f"계산 실패: {exc}")
     result = product.matching_result(st.session_state, key)
-    if result is None:
-        st.info("현재 전략·매수일로 생성한 결과가 없습니다.")
-        return
-    st.caption(f"전략 {_label(active)} · 의사결정일 {result['decision_date']} → 매수일 {result['buy_date']}")
-    holdings = eng.display_portfolio_rows(result["comparison"], held_only=True)
-    c1,c2,c3 = st.columns(3)
-    c1.metric("편입 종목", len(holdings))
-    c2.metric("리포트 보유 종목", result["report_coverage"])
-    c3.metric("20일 생성 시나리오 5% 분위", f"{result['scenario_after']['q05_20d']:.2%}")
-    st.caption("생성 시나리오의 경험적 통계이며 미래 손실 확률이나 수익 보장이 아닙니다.")
-    st.dataframe(pd.DataFrame(holdings), hide_index=True, use_container_width=True)
-    st.download_button("포트폴리오 CSV", pd.DataFrame(result["comparison"]).to_csv(index=False).encode("utf-8-sig"),
-                       file_name=f"portfolio_{date}.csv", mime="text/csv", key="product_portfolio_csv")
-    if st.checkbox("AI 설명 및 독립 검증 사용", key="product_ai_enabled"):
+    if result:
+        st.caption(f"전략 {_label(active)} · 의사결정일 {result['decision_date']} → 매수일 {result['buy_date']}")
+        holdings = eng.display_portfolio_rows(result["comparison"], held_only=True)
+        c1,c2,c3 = st.columns(3)
+        c1.metric("편입 종목", len(holdings))
+        c2.metric("리포트 보유 종목", result["report_coverage"])
+        c3.metric("20일 생성 시나리오 5% 분위", f"{result['scenario_after']['q05_20d']:.2%}")
+        st.caption("생성 시나리오의 경험적 통계이며 미래 손실 확률이나 수익 보장이 아닙니다.")
+    with st.container(border=True):
+        st.markdown("#### 2. AI 투자 분석 · 독립 검증")
+        st.write("왜 이 종목들이 선택됐는지, 리포트 근거와 투자 비중, 위험 및 불확실성을 설명합니다. 별도 검증을 거친 설명만 승인됩니다.")
         choices = connected_agents()
+        backend = None
         if choices:
-            backend = st.selectbox("설명 에이전트", choices, format_func=display_agent, key="product_explain_backend")
-            if st.button("AI 설명 생성·독립 검증", key="product_explain"):
-                try:
-                    with st.status("설명 생성·독립 검증 중", expanded=True) as status:
-                        line = st.empty()
-                        result = product.explain(st.session_state, active, key, backend, eng, progress=line.info)
-                        status.update(label="설명 처리 완료", state="complete")
-                except Exception as exc:
-                    st.error(f"설명 실패: {exc}")
+            backend = st.selectbox("분석에 사용할 AI", choices, format_func=display_agent, key="product_explain_backend")
         else:
-            st.info("CLI 미연결. 로컬 설명을 계속 사용할 수 있습니다.")
-    verification = result.get("verification", {})
-    if verification.get("status") == "PASS":
-        st.success(f"독립 검증 승인 · {verification.get('claim_count', 0)}개 주장")
-    else:
-        st.info("로컬 설명 또는 미승인 상태 · 독립 의미 검증 PASS가 아닙니다.")
-    if result.get("agent_warning"):
-        st.warning(result["agent_warning"])
-    with st.expander("종목 선정 이유 및 위험 분석", expanded=True):
-        st.markdown(result["explanation"])
+            st.warning("AI 미연결 · 계산 및 로컬 설명은 계속 사용할 수 있습니다.")
+            _connection_link("product_portfolio_connect")
+        if result is None:
+            st.caption("1번에서 추천 종목과 비중을 먼저 계산하면 AI 분석을 실행할 수 있습니다.")
+        st.caption("AI 분석은 추가 시간이 걸릴 수 있으며 기존 비중·모델 추론을 다시 계산하지 않습니다.")
+        if st.button("AI 선정 이유·위험 분석 시작", type="primary", key="product_explain",
+                     disabled=result is None or backend is None, use_container_width=True):
+            try:
+                with st.status("AI 설명 생성 및 독립 검증 중", expanded=True) as status:
+                    line = st.empty()
+                    result = product.explain(st.session_state, active, key, backend, eng, progress=line.info)
+                    passed = result.get("verification", {}).get("status") == "PASS"
+                    status.update(label="AI 분석 및 검증 완료" if passed else "AI 미승인 · 로컬 설명으로 대체",
+                                  state="complete" if passed else "error", expanded=False)
+            except Exception as exc:
+                st.error(f"AI 분석 실패: {exc}")
+        if result:
+            verification = result.get("verification", {})
+            if verification.get("status") == "PASS":
+                st.success(f"AI 독립 검증 승인 · {verification.get('claim_count', 0)}개 주장")
+                st.caption("검증 모델: " + str(verification.get("backend", "-")))
+                with st.container(height=440, border=False):
+                    st.markdown(result["explanation"])
+                st.download_button("AI 분석 리포트 다운로드", result["explanation"],
+                                   file_name=f"explanation_{date}.txt", mime="text/plain", key="product_ai_report")
+            else:
+                st.info("데이터 기반 로컬 설명 · 독립 AI 의미 검증 PASS 상태가 아닙니다.")
+                with st.expander("현재 로컬 계산 근거 보기"):
+                    st.markdown(result["explanation"])
+            if result.get("agent_warning"):
+                st.warning(result["agent_warning"])
+    st.markdown("#### 3. 추천 종목 및 목표 비중")
+    if result is None:
+        st.info("아직 현재 전략·매수일의 계산 결과가 없습니다.")
+        return
+    st.dataframe(pd.DataFrame(holdings), hide_index=True, use_container_width=True)
+    st.download_button("포트폴리오 CSV 다운로드", pd.DataFrame(result["comparison"]).to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"portfolio_{date}.csv", mime="text/csv", key="product_portfolio_csv")
 
 
 def _research(project, active, first, last, settings, jobs):
-    st.subheader("전략 연구")
-    st.caption("백테스트만 실행합니다. 새 수식이나 포트폴리오를 생성하지 않습니다.")
+    st.title("과거 투자 성과 확인")
+    st.caption("선택 전략을 과거 시장에 적용해 성과와 위험을 비교합니다. 추천 종목 계산이나 AI 제안은 실행하지 않습니다.")
+    st.markdown("#### 1. 성과를 확인할 기간")
     default_end = min(last, dt.date.today())
     period = st.radio("검증 기간", ["3개월", "6개월", "1년", "직접 설정"], index=2, horizontal=True, key="product_period")
     end = st.date_input("종료 평가일", value=default_end, max_value=dt.date.today(), key="product_end")
@@ -163,12 +294,13 @@ def _research(project, active, first, last, settings, jobs):
     else:
         start = max(first, (pd.Timestamp(end)-pd.DateOffset(months={"3개월":3,"6개월":6,"1년":12}[period])).date())
         st.caption(f"시작 신호일: {start} (컨센서스 보유 시작일 이후)")
-    if st.button("백테스트 실행", type="primary", disabled=start >= end, key="product_research_run"):
+    if st.button("과거 성과 분석 시작", type="primary", disabled=start >= end, key="product_research_run", use_container_width=True):
         st.session_state.pop("product_job", None)
         try:
             st.session_state["product_job"] = product.research(active, start, end, settings, jobs, project)
         except Exception as exc:
             st.error(f"백테스트 시작 실패: {exc}")
+    st.markdown("#### 2. 성과 분석 결과")
     job = st.session_state.get("product_job")
     if not product.research_matches(job, active, start, end, settings):
         st.info("현재 전략·기간의 백테스트를 요청하세요. 이전 작업은 고급 분석에서 조회할 수 있습니다.")
@@ -212,10 +344,7 @@ def _research(project, active, first, last, settings, jobs):
     show()
 
 
-def render(project, first, last, eng, jobs, connected_agents, display_agent, *, threads, fee, fetch):
-    st.title("개미구조대")
-    st.caption("나의 투자 전략을 설계하고, 검증하고, 필요한 날짜에 활용하세요.")
-    st.caption(f"리포트 컨센서스 보유 기간: {first} ~ {last} · 실제 KRX 거래일 및 시세는 계산 시 검증합니다.")
+def _library(project, *, compact=False):
     rows, errors = product.list_versions(project)
     for error in errors:
         st.warning("읽을 수 없는 로컬 전략: " + error)
@@ -230,33 +359,73 @@ def render(project, first, last, eng, jobs, connected_agents, display_agent, *, 
     if st.session_state.get("product_library_pick", active["id"]) not in options:
         st.session_state["product_library_pick"] = active["id"]
     with st.container(border=True):
-        st.subheader("나의 전략 보관함")
+        st.markdown("**사용할 투자 전략**" if compact else "#### 내 전략 보관함")
+        st.caption("저장된 전략을 선택하고 불러오세요. 전략을 바꾸기 전에는 기존 선택이 유지됩니다.")
         a,b = st.columns([4,1])
         picked = a.selectbox("저장된 전략·버전", list(options), index=list(options).index(active["id"]),
-                             format_func=lambda x:_label(options[x]), key="product_library_pick")
-        if b.button("불러오기", key="product_load"):
+                             format_func=lambda x:_option_label(options[x]), key="product_library_pick",
+                             label_visibility="collapsed")
+        if b.button("불러오기", key="product_load", use_container_width=True):
             try:
                 product.activate(st.session_state, product.load(project, picked))
-                st.session_state["product_notice"] = "전략 불러오기 완료 (모델 계산 없음)"
+                st.session_state["product_notice"] = "전략 불러오기 완료 · 별도 AI/모델 계산 없음"
                 st.rerun()
             except Exception as exc:
                 st.error(str(exc))
-        st.text("현재 선택: " + _label(active))
-        if active.get("explanation"):
+        st.markdown(f"**현재 선택:** {_label(active)}")
+        if not compact and active.get("explanation"):
             st.write(active["explanation"])
-        with st.expander("현재 수식 및 저장 정보"):
+        with st.expander("수식 및 버전 정보"):
             st.code(active["formula"], language="text")
-            st.caption("로컬 파일에 버전별로 보관됩니다. 공개 Git에는 포함하지 않습니다.")
+            st.caption("로컬 저장 · Git 비공개")
         if st.session_state.get("product_notice"):
             st.info(st.session_state.pop("product_notice"))
-    section = st.radio("무엇을 하시겠어요?", ["포트폴리오", "전략 연구", "전략 설계"], horizontal=True, key="product_section")
-    config = dict(K=eng.FIXED_K, seed=eng.FIXED_SEED, threads=int(threads), fetch=bool(fetch))
-    if section == "포트폴리오":
-        day = min(dt.date.today(), last + dt.timedelta(days=1))
-        while day.weekday() >= 5:
-            day -= dt.timedelta(days=1)
-        _portfolio(project, active, day, config, eng, jobs, connected_agents, display_agent)
-    elif section == "전략 연구":
-        _research(project, active, first, last, {**config, "fee_bps_side":float(fee)}, jobs)
+    return active
+
+
+def _home(project, first, last):
+    st.title("개미구조대")
+    st.markdown("#### 내 투자 기준으로, 근거 있는 포트폴리오를")
+    st.caption("전략을 한 번 만들어 두고, 필요한 작업만 실행하세요. 기본 전략으로 바로 시작할 수도 있습니다.")
+    if first is not None and last is not None:
+        st.caption(f"보유 리포트: {first} ~ {last} · 계산 시 거래일 및 시세 확인")
     else:
+        st.warning("리포트 데이터가 준비되지 않았습니다. 전략 설계와 AI 연결 설정은 사용할 수 있습니다.")
+    _library(project)
+    st.markdown("#### 무엇을 하고 싶으세요?")
+    for col, page in zip(st.columns(3), ("design", "research", "portfolio")):
+        question, desc, button = TASKS[page]
+        with col:
+            with st.container(border=True):
+                st.subheader(PAGES[page])
+                st.markdown(f"**{question}**")
+                st.write(desc)
+                st.button(button, key="product_home_"+page, on_click=go, args=(page,),
+                          type="primary" if page=="portfolio" else "secondary", use_container_width=True)
+    st.divider()
+    st.markdown("#### AI를 연결하면 더 자세한 분석을 받을 수 있어요")
+    st.write("Codex 또는 Claude를 연결해 투자 성향에 맞는 전략 제안과 독립 검증을 거친 종목 선정 이유를 확인하세요.")
+    _connection_link("product_home_connect")
+
+
+def render(project, first, last, eng, jobs, connected_agents, display_agent, *, threads, fee, fetch, page="home"):
+    if page == "home":
+        _home(project, first, last)
+        return
+    # Heading above the strategy picker makes the destination unambiguous.
+    st.caption("개미구조대 / " + PAGES[page])
+    active = _library(project, compact=True)
+    config = dict(K=eng.FIXED_K, seed=eng.FIXED_SEED, threads=int(threads), fetch=bool(fetch))
+    if page == "design":
         _design(project, active, connected_agents, display_agent)
+    elif page in ("portfolio", "research"):
+        if first is None or last is None:
+            st.error("리포트 데이터를 읽을 수 없어 계산할 수 없습니다. 고급 분석에서 데이터 상태를 확인하세요.")
+            return
+        if page == "portfolio":
+            day = min(dt.date.today(), last + dt.timedelta(days=1))
+            while day.weekday() >= 5:
+                day -= dt.timedelta(days=1)
+            _portfolio(project, active, day, config, eng, jobs, connected_agents, display_agent)
+        else:
+            _research(project, active, first, last, {**config, "fee_bps_side":float(fee)}, jobs)

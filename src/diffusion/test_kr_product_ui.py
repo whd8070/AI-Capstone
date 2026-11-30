@@ -1,0 +1,70 @@
+"""Streamlit product navigation tests with no live market, subprocess or LLM."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from streamlit.testing.v1 import AppTest
+import kr_product_web as ui
+
+SCRIPT = """
+from pathlib import Path
+from types import SimpleNamespace
+import datetime as dt
+import streamlit as st
+import kr_product_web as ui
+project = Path(PROJECT_PATH)
+ui.remember_inputs()
+page = st.sidebar.radio("menu", list(ui.PAGES), format_func=ui.PAGES.get, key="app_page")
+eng = SimpleNamespace(FIXED_K=128, FIXED_SEED=0)
+if page == "connection":
+    ui.connection_page(project, lambda: {
+        "codex":{"ready":True,"state":"ready"},
+        "claude":{"ready":False,"state":"not_installed","message":"not installed"}})
+elif page != "advanced":
+    ui.render(project, dt.date(2025,11,4), dt.date(2026,11,4), eng, None,
+              lambda: ["codex"], lambda x: x, threads=4, fee=20., fetch=False, page=page)
+"""
+
+
+class ProductUITests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.app = AppTest.from_string("PROJECT_PATH = " + repr(self.tmp.name) + "\n" + SCRIPT).run()
+        self.assertFalse(self.app.exception)
+
+    def navigate(self, key):
+        self.app.radio(key="app_page").set_value(key).run()
+        self.assertFalse(self.app.exception)
+
+    def test_home_cards_and_portfolio_ai_visible_without_result(self):
+        self.assertTrue(self.app.button(key="product_home_design"))
+        self.app.button(key="product_home_portfolio").click().run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.app.session_state["app_page"], "portfolio")
+        self.assertTrue(self.app.button(key="product_explain").disabled)
+        self.assertFalse(self.app.button(key="product_generate").disabled)
+        self.assertEqual(self.app.selectbox(key="product_explain_backend").value, "codex")
+
+    def test_connection_independent_and_research_navigation(self):
+        self.app.button(key="product_home_connect").click().run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.app.session_state["app_page"], "connection")
+        self.assertTrue(self.app.button(key="product_connection_recheck"))
+        self.navigate("research")
+        self.assertTrue(self.app.button(key="product_research_run"))
+        self.assertNotIn("product_generate", [x.key for x in self.app.button])
+
+    def test_design_draft_survives_page_switch(self):
+        self.navigate("design")
+        name = "product_design_default_0name"
+        self.app.text_input(key=name).set_value("임시 전략").run()
+        self.assertFalse(self.app.exception)
+        self.navigate("home")
+        self.navigate("design")
+        self.assertEqual(self.app.text_input(key=name).value, "임시 전략")
+
+
+if __name__ == "__main__":
+    unittest.main()

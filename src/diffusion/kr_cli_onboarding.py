@@ -1,7 +1,7 @@
 """Explicit local-terminal onboarding for optional Claude/Codex CLI providers.
 
 No authentication tokens or CLI output are read by this module. The terminal
-is started only after a human clicks an install/login button on web page 3.
+is started only after a human clicks an install/login button in AI connection settings or advanced report collection.
 """
 from __future__ import annotations
 

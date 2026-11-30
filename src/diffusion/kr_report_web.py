@@ -17,53 +17,17 @@ from kr_formula_diag import DEFAULT_FORMULA
 st.set_page_config(page_title='개미구조대', page_icon='📈', layout='wide')
 PROJECT = Path(__file__).resolve().parent
 
-mode = st.sidebar.radio('화면', ['개미구조대 제품 홈', '고급 분석 (기존 ①~④)'], key='app_mode')
-if mode != '개미구조대 제품 홈':
-    st.title('KR MOM + PAIR + REPORT')
-    st.caption('로컬 전용 · 동결된 STABLE · 44종목 횡단면 순위 · BL/CVaR 최적화 · 20개 슬리브 · 다음 KRX 시가 체결')
+from kr_product_web import PAGES, connection_page, remember_inputs, render
+remember_inputs()
+if st.session_state.pop("product_go_home", False):
+    st.session_state["app_page"] = "home"
 with st.sidebar:
-    st.subheader('신호 결합 수식 (고급 분석용)')
-    if mode == '개미구조대 제품 홈':
-        st.caption('제품 홈의 전략 선택과 고급 분석의 수식은 독립적으로 관리됩니다.')
-    # 결합 방식은 수식 하나로만 정한다. 처음에는 기본 수식(기존 PAIR 0.5 · REPORT 0.5와 같은 결과).
-    custom_formula = st.session_state.get('kr_formula')
-    formula = custom_formula or DEFAULT_FORMULA
-    st.code(formula, language='text')
-    if custom_formula:
-        st.caption('성향 조사 탭에서 확정한 수식입니다.')
-        if st.button('기본 수식으로 되돌리기', key='formula_clear'):
-            with trace.Trace('formula_reset', {'previous_formula': trace.formula(custom_formula)}) as tr:
-                st.session_state.pop('kr_formula', None)
-                st.session_state.pop('kr_report_portfolio', None)
-                tr.finish('completed', {'formula': trace.formula(DEFAULT_FORMULA), 'portfolio': trace.prior_portfolio(st.session_state)})
-            st.rerun()
-    else:
-        st.caption("기본 수식입니다. '결합 수식 제안' 탭에서 성향에 맞는 수식으로 바꿀 수 있습니다.")
-    st.caption('mom=모멘텀, pair=모델 전망, report=리포트 순위 신호. 수식은 위험 최적화 전 순위 신호에만 적용되고 '
-               '투자비중을 직접 정하지 않습니다. 반영 전 비교 기준은 MOM·PAIR 5:5로 고정입니다.')
-    # 비교 기준(반영 전)과 엔진 인자용 고정값. 화면에서 바꾸지 않는다.
-    pair, report = 0.5, 0.5
+    st.title("개미구조대")
+    page = st.radio("메뉴", list(PAGES), format_func=PAGES.get, key="app_page",
+                    label_visibility="collapsed")
     st.divider()
-    # Reproducible frozen model configuration; no editable K / seed controls.
-    k, seed = eng.FIXED_K, eng.FIXED_SEED
-    st.caption(f'추론 설정 고정: K={k}, 시드={seed} (변경 불가)')
-    threads = st.number_input('CPU 스레드', min_value=1, max_value=32, value=4, step=1)
-    fee = st.number_input('편도 수수료 (bp)', min_value=0.0, max_value=500.0, value=20.0, step=1.0)
-    fetch = st.checkbox('원격 시세 자동 다운로드/갱신', value=True)
-    st.caption('상태 저장: diffusion/results/kr_report_dashboard/ (Git 추적 대상 아님)')
-    st.caption('요청 추적: logs/trace.jsonl · 평가용 텍스트 수집은 합성 입력 전용 설정입니다.')
-
-try:
-    consensus = eng.load_consensus(PROJECT)
-    last = consensus['date'].max()
-    first = consensus['date'].min()
-    st.info(f'현재 컨센서스 파일: {str(eng.report_files(PROJECT)["consensus"])} · '
-            f'{first.date()} ~ {last.date()} · {len(consensus):,}행. '
-            '매수 당일 보고서는 배제하고, 최대 90일 이내의 직전 리포트만 사용합니다.')
-except Exception as err:
-    st.error(f'리포트 파일을 읽지 못했습니다: {err}')
-    st.stop()
-
+    st.caption("원하는 작업만 실행할 수 있습니다.")
+    st.caption("AI 로그인은 AI 연결 설정에서 관리하세요.")
 from kr_report_collection import codex_status, claude_status, collection_plan
 from kr_cli_onboarding import launch_terminal, onboarding_hint
 import os
@@ -76,6 +40,7 @@ def get_llm_status():
 
 def connected_agents():
     states = get_llm_status()
+    st.session_state['product_connection_snapshot'] = states
     return [key for key in ('codex', 'claude') if states[key]['ready']]
 
 
@@ -85,10 +50,74 @@ def display_agent(key):
             'claude': 'Claude CLI (로그인 확인됨)'}[key]
 
 
-if mode == '개미구조대 제품 홈':
-    from kr_product_web import render
-    render(PROJECT, first.date(), last.date(), eng, jobs, connected_agents, display_agent,
-           threads=threads, fee=fee, fetch=fetch)
+
+if page == "connection":
+    connection_page(PROJECT, get_llm_status)
+    st.stop()
+
+# Product and advanced calculations use the same frozen engine settings.
+pair, report = .5, .5
+k, seed = eng.FIXED_K, eng.FIXED_SEED
+for setting, default in (("shared_threads", 4), ("shared_fee", 20.), ("shared_fetch", True)):
+    if setting not in st.session_state:
+        st.session_state[setting] = default
+    else:
+        st.session_state[setting] = st.session_state[setting]
+if page == "advanced":
+    st.title("KR MOM + PAIR + REPORT")
+    st.caption("고급 분석 · 동결 STABLE · 44종목 · BL/CVaR · 20개 슬리브")
+    with st.sidebar:
+        st.subheader("신호 결합 수식")
+        # 결합 방식은 수식 하나로만 정한다. 처음에는 기본 수식(기존 PAIR 0.5 · REPORT 0.5와 같은 결과).
+        custom_formula = st.session_state.get('kr_formula')
+        formula = custom_formula or DEFAULT_FORMULA
+        st.code(formula, language='text')
+        if custom_formula:
+            st.caption('성향 조사 탭에서 확정한 수식입니다.')
+            if st.button('기본 수식으로 되돌리기', key='formula_clear'):
+                with trace.Trace('formula_reset', {'previous_formula': trace.formula(custom_formula)}) as tr:
+                    st.session_state.pop('kr_formula', None)
+                    st.session_state.pop('kr_report_portfolio', None)
+                    tr.finish('completed', {'formula': trace.formula(DEFAULT_FORMULA), 'portfolio': trace.prior_portfolio(st.session_state)})
+                st.rerun()
+        else:
+            st.caption("기본 수식입니다. '결합 수식 제안' 탭에서 성향에 맞는 수식으로 바꿀 수 있습니다.")
+        st.caption('mom=모멘텀, pair=모델 전망, report=리포트 순위 신호. 수식은 위험 최적화 전 순위 신호에만 적용되고 '
+                   '투자비중을 직접 정하지 않습니다. 반영 전 비교 기준은 MOM·PAIR 5:5로 고정입니다.')
+        st.divider()
+        st.caption(f"추론 설정 고정: K={k}, 시드={seed}")
+        threads = st.number_input("CPU 스레드", min_value=1, max_value=32, step=1, key="shared_threads")
+        fee = st.number_input("편도 수수료 (bp)", min_value=0., max_value=500., step=1., key="shared_fee")
+        fetch = st.checkbox("원격 시세 자동 다운로드/갱신", key="shared_fetch")
+        st.caption("상태 저장: diffusion/results/kr_report_dashboard/ · 요청 기록: logs/trace.jsonl")
+else:
+    threads, fee, fetch = (st.session_state[x] for x in ("shared_threads", "shared_fee", "shared_fetch"))
+    if page in ("portfolio", "research"):
+        with st.sidebar.expander("계산 설정"):
+            threads = st.number_input("CPU 스레드", min_value=1, max_value=32, step=1, key="shared_threads")
+            fetch = st.checkbox("원격 시세 자동 다운로드/갱신", key="shared_fetch")
+            if page == "research":
+                fee = st.number_input("편도 수수료 (bp)", min_value=0., max_value=500., step=1., key="shared_fee")
+
+# Strategy management and CLI setup must not require market/consensus data.
+first = last = None
+if page != "design":
+    try:
+        consensus = eng.load_consensus(PROJECT)
+        last = consensus["date"].max()
+        first = consensus["date"].min()
+        if pd.isna(first) or pd.isna(last):
+            raise ValueError("유효 컨센서스 날짜 없음")
+        if page == "advanced":
+            st.info(f"컨센서스 {first.date()} ~ {last.date()} · {len(consensus):,}행. 매수일 당일 및 이후 리포트 제외.")
+    except Exception as err:
+        first = last = None
+        if page == "advanced":
+            st.error(f"리포트 파일을 읽지 못했습니다: {err}")
+            st.stop()
+if page != "advanced":
+    render(PROJECT, first.date() if first is not None else None, last.date() if last is not None else None,
+           eng, jobs, connected_agents, display_agent, threads=threads, fee=fee, fetch=fetch, page=page)
     st.stop()
 
 bt, portfolio, refresh_tab, formula_tab = st.tabs(['기간 백테스트', '특정 매수일 포트폴리오', '리포트 신규 수집 (선택)',

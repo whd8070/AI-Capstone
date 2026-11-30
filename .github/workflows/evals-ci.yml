@@ -13,6 +13,7 @@ on:
       - 'src/diffusion/kr_product.py'
       - 'src/diffusion/kr_product_web.py'
       - 'src/diffusion/test_kr_product.py'
+      - 'src/diffusion/test_kr_product_ui.py'
       - 'src/diffusion/kr_report_jobs.py'
       - 'src/diffusion/kr_report_job.py'
       - 'src/diffusion/kr_report_engine.py'
@@ -59,7 +60,7 @@ jobs:
       - name: Install evaluation dependencies
         run: |
           python -m pip install -r evals/requirements-evals.txt
-          python -m pip install numpy pandas
+          python -m pip install numpy pandas 'streamlit>=1.39,<2'
 
       - name: Validate canonical SPEC and ontology
         run: |
@@ -81,7 +82,7 @@ jobs:
         working-directory: src/diffusion
         run: |
           python -m py_compile kr_product.py kr_product_web.py
-          python -m unittest -v test_kr_product
+          python -m unittest -v test_kr_product test_kr_product_ui
 
       - name: Formula-agent deterministic Evals (24 cases)
         run: python evals/run_formula_evals.py
