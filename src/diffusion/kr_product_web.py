@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 import kr_product as product
+import kr_product_progress as progress_ui
 import kr_formula_agent as agent
 import kr_formula_diag as diag
 from kr_cli_onboarding import launch_terminal, onboarding_hint
@@ -39,7 +40,7 @@ def remember_inputs():
     """Keep editable inputs when their page is not mounted; never keep button state."""
     keys = ("product_library_pick", "product_design_mode", "product_buy", "product_period",
             "product_end", "product_start", "product_explain_backend")
-    suffixes = ("base", "trust", "report_use", "conflict", "note", "method", "backend", "name", "formula")
+    suffixes = ("base", "trust", "report_use", "conflict", "note", "method", "backend", "name", "formula", "min_weight")
     for key in list(st.session_state):
         if key in keys or (key.startswith("product_design_") and
                            key.endswith(suffixes) and not key.endswith("draft")):
@@ -132,6 +133,10 @@ def _design(project, active, connected_agents, display_agent):
         profile[q["key"]] = st.radio(q["text"], list(labels), index=list(labels).index(origin["profile"][q["key"]]),
                                     format_func=labels.get, horizontal=True, key=prefix + q["key"])
     note = st.text_area("추가 투자 요청", value=origin["note"], max_chars=300, key=prefix+"note")
+    st.markdown("**포트폴리오 편입 규칙**")
+    min_weight = st.number_input("최소 종목 비중 (%)", min_value=0., max_value=10., step=.1,
+                                 value=float(origin.get("min_weight_pct",0.)), format="%.2f", key=prefix+"min_weight")
+    st.caption("0%는 제외하지 않음. 예: 0.50% 미만 종목을 제외하고 남은 비중을 비례 재분배합니다. 과거 성과와 실제 포트폴리오에 동일하게 적용됩니다. AI가 임의 변경하지 않습니다.")
     st.markdown("#### 2. 전략 제안받기")
     choices = connected_agents()
     method = st.radio("제안 방법", ["AI 맞춤 제안", "규칙 기반 (AI 없이)"],
@@ -198,7 +203,8 @@ def _design(project, active, connected_agents, display_agent):
                 origin["explanation"] if mode != "새 전략" and origin["formula"] == formula.strip() and origin["profile"] == profile and origin["note"] == note else "")
             source = draft["result"]["source"] if matching else "copy" if mode == "선택 전략 복제" else "manual"
             parent = active if mode == "선택 전략 수정" and active["id"] != "default" else None
-            record, _, issues = product.save(project, name, formula, profile, note, explanation, source, parent)
+            record, _, issues = product.save(project, name, formula, profile, note, explanation, source, parent,
+                                             min_weight_pct=min_weight)
             product.activate(st.session_state, record)
             st.session_state["product_pending_selection"] = record["id"]
             st.session_state["product_notice"] = "전략 저장 완료. " + ("성향 경고: " + " / ".join(issues) if issues else "")
@@ -208,6 +214,25 @@ def _design(project, active, connected_agents, display_agent):
             st.error(f"저장 실패: {exc}")
 
 
+def _run_progress(kind, work):
+    label = st.empty()
+    detail = st.empty()
+    bar = st.progress(0.)
+    def render(stage, done, total, elapsed, phase_elapsed, message):
+        label.markdown(f"**{stage}**")
+        detail.caption(f"전체 경과 {int(elapsed)}초 · 현재 단계 {int(phase_elapsed)}초" +
+                       (f" · {message}" if message else ""))
+        bar.progress(min(1., done/total),
+                     text=f"완료 단계 {done}/{total} (최대 단계 기준, 시간 비율 아님)")
+    try:
+        result = progress_ui.run(work, render, kind)
+        bar.progress(1., text="처리 완료")
+        return result
+    except Exception:
+        bar.empty()
+        raise
+
+
 def _portfolio(project, active, default_day, settings, eng, jobs, connected_agents, display_agent):
     st.title("추천 종목·비중 받기")
     st.caption("선택한 전략을 기준으로 어떤 종목을 얼마나 담을지 계산하고, 선정 이유와 위험을 AI 분석으로 확인합니다.")
@@ -215,12 +240,15 @@ def _portfolio(project, active, default_day, settings, eng, jobs, connected_agen
         st.markdown("#### 1. 포트폴리오 기준일")
         date = st.date_input("매수일 (실제 KRX 거래일)", value=default_day, max_value=dt.date.today(), key="product_buy")
         st.caption("매수일 직전 거래일까지의 정보 사용 · 신규 1개 슬리브 내부 비중(전체 계좌 비중 아님)")
+        st.caption("기존 실측 예: 수치 계산 약 2~15초(데이터·모델 캐시 준비 시). 첫 다운로드·추론은 더 오래 걸릴 수 있습니다.")
         key = product.result_key(active, date, settings)
         if st.button("추천 종목 및 비중 계산", type="primary", key="product_generate", use_container_width=True):
             try:
                 with st.status("포트폴리오 계산 중", expanded=True) as status:
-                    line = st.empty()
-                    product.generate(st.session_state, active, date, settings, eng, project, progress=line.info)
+                    # Worker only receives a plain state dict, never Streamlit state.
+                    local = {k:st.session_state.pop(k) for k in ("product_result","product_result_key") if k in st.session_state}
+                    _run_progress("portfolio", lambda report: product.generate(local, active, date, settings, eng, project, progress=report))
+                    st.session_state.update(local)
                     status.update(label="추천 종목 및 비중 계산 완료", state="complete", expanded=False)
             except Exception as exc:
                 st.error(f"계산 실패: {exc}")
@@ -233,6 +261,12 @@ def _portfolio(project, active, default_day, settings, eng, jobs, connected_agen
         c2.metric("리포트 보유 종목", result["report_coverage"])
         c3.metric("20일 생성 시나리오 5% 분위", f"{result['scenario_after']['q05_20d']:.2%}")
         st.caption("생성 시나리오의 경험적 통계이며 미래 손실 확률이나 수익 보장이 아닙니다.")
+        policy = result.get("allocation_policy")
+        if policy:
+            st.info(f"최소 {policy['min_weight_pct']:.2f}% · {policy['original_count']}개 → {policy['final_count']}개 · "
+                    f"제외 비중 {policy['removed_weight_pct']:.2f}% 비례 재분배")
+            st.caption(f"과거 시나리오 CVaR 위험값(낮을수록 작음): {policy['historical_cvar90_before']:.2%} → "
+                       f"{policy['historical_cvar90_after']:.2%} · 재최적화하지 않아 원래 위험 목표는 보장되지 않습니다.")
     with st.container(border=True):
         st.markdown("#### 2. AI 투자 분석 · 독립 검증")
         st.write("왜 이 종목들이 선택됐는지, 리포트 근거와 투자 비중, 위험 및 불확실성을 설명합니다. 별도 검증을 거친 설명만 승인됩니다.")
@@ -245,13 +279,14 @@ def _portfolio(project, active, default_day, settings, eng, jobs, connected_agen
             _connection_link("product_portfolio_connect")
         if result is None:
             st.caption("1번에서 추천 종목과 비중을 먼저 계산하면 AI 분석을 실행할 수 있습니다.")
-        st.caption("AI 분석은 추가 시간이 걸릴 수 있으며 기존 비중·모델 추론을 다시 계산하지 않습니다.")
+        st.caption("기존 실측 예: AI 설명·검증 약 2~6분, 재시도 또는 오류 시 더 길어질 수 있습니다. 최대 3회 설명·검증하며 수치 재추론은 하지 않습니다.")
         if st.button("AI 선정 이유·위험 분석 시작", type="primary", key="product_explain",
                      disabled=result is None or backend is None, use_container_width=True):
             try:
                 with st.status("AI 설명 생성 및 독립 검증 중", expanded=True) as status:
-                    line = st.empty()
-                    result = product.explain(st.session_state, active, key, backend, eng, progress=line.info)
+                    local = {"product_result":result, "product_result_key":key}
+                    result = _run_progress("ai", lambda report: product.explain(local, active, key, backend, eng, progress=report))
+                    st.session_state["product_result"] = result
                     passed = result.get("verification", {}).get("status") == "PASS"
                     status.update(label="AI 분석 및 검증 완료" if passed else "AI 미승인 · 로컬 설명으로 대체",
                                   state="complete" if passed else "error", expanded=False)
@@ -285,6 +320,7 @@ def _research(project, active, first, last, settings, jobs):
     st.title("과거 투자 성과 확인")
     st.caption("선택 전략을 과거 시장에 적용해 성과와 위험을 비교합니다. 추천 종목 계산이나 AI 제안은 실행하지 않습니다.")
     st.markdown("#### 1. 성과를 확인할 기간")
+    st.caption(f"최소 편입 비중: {active.get('min_weight_pct',0.):.2f}% · 선택 전략에 저장된 규칙으로 매 신호일 계산")
     default_end = min(last, dt.date.today())
     period = st.radio("검증 기간", ["3개월", "6개월", "1년", "직접 설정"], index=2, horizontal=True, key="product_period")
     end = st.date_input("종료 평가일", value=default_end, max_value=dt.date.today(), key="product_end")
@@ -373,6 +409,7 @@ def _library(project, *, compact=False):
             except Exception as exc:
                 st.error(str(exc))
         st.markdown(f"**현재 선택:** {_label(active)}")
+        st.caption(f"최소 편입 비중 {active.get('min_weight_pct',0.):.2f}% · 0%는 필터 미사용")
         if not compact and active.get("explanation"):
             st.write(active["explanation"])
         with st.expander("수식 및 버전 정보"):

@@ -16,11 +16,12 @@ from pathlib import Path
 import kr_trace as trace
 from kr_formula_diag import DEFAULT_FORMULA, diagnose
 from kr_formula_survey import DEFAULT_PROFILE, validate_profile, check_expectations
+from kr_allocation_policy import validate_min_weight
 
 DEFAULT = dict(id="default", family="default", version=1, parent=None,
                name="기본 균형 전략", formula=DEFAULT_FORMULA,
                profile=DEFAULT_PROFILE.copy(), note="", explanation="기본 MOM·PAIR·REPORT 결합식",
-               source="default", created_at=None)
+               source="default", created_at=None, min_weight_pct=0.)
 
 
 def library_root(project):
@@ -39,6 +40,7 @@ def _validate(item):
     if not isinstance(item.get("formula"), str) or not 1 <= len(item["formula"]) <= 300:
         raise ValueError("수식 길이는 1~300자입니다.")
     validate_profile(item["profile"])
+    item["min_weight_pct"] = validate_min_weight(item.get("min_weight_pct", 0.))
     for key, limit in (("note", 300), ("explanation", 6000)):
         if not isinstance(item.get(key), str) or len(item[key]) > limit:
             raise ValueError("저장된 전략 텍스트가 유효하지 않습니다.")
@@ -61,18 +63,21 @@ def list_versions(project):
 
 def identity(strategy):
     return dict(strategy_id=strategy["id"], strategy_version=strategy["version"],
-                formula=trace.formula(strategy["formula"]), surface="product")
+                formula=trace.formula(strategy["formula"]), surface="product",
+                min_weight_pct=strategy.get("min_weight_pct", 0.))
 
 
-def save(project, name, formula, profile, note="", explanation="", source="manual", parent=None):
+def save(project, name, formula, profile, note="", explanation="", source="manual", parent=None, *, min_weight_pct=0.):
     """Save a new immutable revision; validate with existing production diagnostic."""
     with trace.Trace("strategy_save", {"name": trace.text(name), "formula": trace.formula(formula),
-                     "parent_id": parent["id"] if parent else None, "surface": "product"}) as tr:
+                     "parent_id": parent["id"] if parent else None, "surface": "product",
+                     "min_weight_pct": min_weight_pct}) as tr:
         try:
             name, formula = name.strip(), formula.strip()
             if not 1 <= len(name) <= 80 or not 1 <= len(formula) <= 300:
                 raise ValueError("전략 이름 1~80자, 수식 1~300자를 입력하세요.")
             profile = validate_profile(profile)
+            min_weight_pct = validate_min_weight(min_weight_pct)
             diag = diagnose(formula)
             issues = check_expectations(profile, diag, diagnose(DEFAULT_FORMULA))
             rows, _ = list_versions(project)
@@ -86,7 +91,7 @@ def save(project, name, formula, profile, note="", explanation="", source="manua
                          parent=old["id"] if old else None, name=name, formula=formula,
                          profile=profile, note=str(note)[:300], explanation=str(explanation)[:6000],
                          source=source if source in ("agent", "rule", "manual", "copy") else "manual",
-                         created_at=dt.datetime.now(dt.timezone.utc).isoformat()))
+                         created_at=dt.datetime.now(dt.timezone.utc).isoformat(), min_weight_pct=min_weight_pct))
             root = library_root(project)
             root.mkdir(parents=True, exist_ok=True)
             temp = None
@@ -130,7 +135,7 @@ def load(project, strategy_id):
 
 
 def result_key(strategy, date, settings):
-    return (strategy["id"], strategy["formula"], str(date), tuple(sorted(settings.items())))
+    return (strategy["id"], strategy["formula"], strategy.get("min_weight_pct",0.), str(date), tuple(sorted(settings.items())))
 
 
 def matching_result(state, key):
@@ -173,9 +178,12 @@ def generate(state, strategy, date, settings, engine, project, progress=None):
                 progress(message)
         result = engine.portfolio_for_buy_date(project, date, pair_share=.5, report_share=.5,
                                                 formula=strategy["formula"], agent="local",
-                                                progress=update, **settings)
+                                                progress=update, min_weight_pct=validate_min_weight(strategy.get("min_weight_pct",0.)), **settings)
         if str(result["buy_date"]) != str(date) or result.get("formula") != strategy["formula"]:
             raise ValueError("계산 결과의 날짜 또는 수식이 요청과 다릅니다.")
+        policy_pct = (result.get("allocation_policy") or {}).get("min_weight_pct", 0.)
+        if policy_pct != strategy.get("min_weight_pct",0.):
+            raise ValueError("계산 결과의 최소 편입 규칙이 요청과 다릅니다.")
         state["product_result"], state["product_result_key"] = result, key
         tr.finish("completed", trace.portfolio(result))
         return result
@@ -208,7 +216,8 @@ def research(strategy, start, end, settings, jobs, project):
             raise ValueError("종료일은 시작일보다 뒤여야 합니다.")
         folder, launched = jobs.submit(project, dict(start=str(start), end=str(end), pair_share=.5,
                      report_share=.5, batch=128, sleeves=20, max_signals=None,
-                     formula=strategy["formula"], **settings), trace_envelope=tr.record)
+                     formula=strategy["formula"], min_weight_pct=validate_min_weight(strategy.get("min_weight_pct",0.)),
+                     **settings), trace_envelope=tr.record)
         if launched:
             request_id = tr.record["request_id"]
             tr.defer()
@@ -217,9 +226,10 @@ def research(strategy, start, end, settings, jobs, project):
             request_id = (request.get("_trace") or {}).get("request_id")
             tr.finish("duplicate", {"launched": False, "existing_request_id": request_id})
         return dict(folder=str(folder), request_id=request_id, strategy_id=strategy["id"],
-                    start=str(start), end=str(end), settings=settings.copy())
+                    start=str(start), end=str(end), settings=settings.copy(), min_weight_pct=strategy.get("min_weight_pct",0.))
 
 
 def research_matches(job, strategy, start, end, settings):
     return bool(job and job["strategy_id"] == strategy["id"] and
+                job.get("min_weight_pct",0.) == strategy.get("min_weight_pct",0.) and
                 job["start"] == str(start) and job["end"] == str(end) and job["settings"] == settings)

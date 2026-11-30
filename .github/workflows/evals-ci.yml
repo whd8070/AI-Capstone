@@ -14,6 +14,9 @@ on:
       - 'src/diffusion/kr_product_web.py'
       - 'src/diffusion/test_kr_product.py'
       - 'src/diffusion/test_kr_product_ui.py'
+      - 'src/diffusion/kr_allocation_policy.py'
+      - 'src/diffusion/kr_product_progress.py'
+      - 'src/diffusion/test_kr_allocation_policy.py'
       - 'src/diffusion/kr_report_jobs.py'
       - 'src/diffusion/kr_report_job.py'
       - 'src/diffusion/kr_report_engine.py'
@@ -81,8 +84,8 @@ jobs:
       - name: Product home contracts (local store and independent actions)
         working-directory: src/diffusion
         run: |
-          python -m py_compile kr_product.py kr_product_web.py
-          python -m unittest -v test_kr_product test_kr_product_ui
+          python -m py_compile kr_product.py kr_product_web.py kr_allocation_policy.py kr_product_progress.py
+          python -m unittest -v test_kr_product test_kr_product_ui test_kr_allocation_policy
 
       - name: Formula-agent deterministic Evals (24 cases)
         run: python evals/run_formula_evals.py

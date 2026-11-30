@@ -107,6 +107,20 @@ class ProductTests(unittest.TestCase):
         self.assertFalse(p.research_matches(job,p.DEFAULT,start,self.day,{**self.settings,"fee_bps_side":21.}))
         self.assertFalse(self.path.exists()) # only the actual worker writes completed trace
 
+    def test_minimum_weight_saved_loaded_and_passed_to_engines(self):
+        record=p.save(self.project,"filtered",p.DEFAULT_FORMULA,self.profile,min_weight_pct=.5)[0]
+        self.assertEqual(p.load(self.project,record["id"])["min_weight_pct"],.5)
+        engine=Mock()
+        engine.portfolio_for_buy_date.return_value=dict(buy_date=str(self.day),formula=p.DEFAULT_FORMULA,
+                    comparison=[],agent_used="local",allocation_policy={"min_weight_pct":.5})
+        p.generate({},record,self.day,self.settings,engine,self.project)
+        self.assertEqual(engine.portfolio_for_buy_date.call_args.kwargs["min_weight_pct"],.5)
+        jobs=Mock()
+        jobs.submit.return_value=(self.project/"job",True)
+        p.research(record,dt.date(2026,10,27),self.day,self.settings,jobs,self.project)
+        self.assertEqual(jobs.submit.call_args.args[1]["min_weight_pct"],.5)
+        self.assertEqual(self.records()[-1]["output"]["allocation_policy"]["min_weight_pct"],.5)
+
     def test_invalid_period_does_not_submit(self):
         jobs=Mock()
         with self.assertRaises(ValueError):

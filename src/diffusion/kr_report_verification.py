@@ -156,6 +156,8 @@ def compact_agent_facts(facts: dict) -> dict:
         "report_records": reports,
         "important_limitations": facts.get("important_limitations", []),
     }
+    if facts.get("allocation_policy"):
+        compact["allocation_policy"] = facts["allocation_policy"]
     # The actual expression overrides the old scalar blend. Those legacy
     # parameters describe the comparison path, not the final score.
     formula = facts.get("formula")
@@ -235,6 +237,7 @@ def model_verdicts(backend: str, markdown: str, facts: dict, claims: list[dict])
         "비선형 수식을 고정 비율 결합으로 단정하거나 수식 계수를 투자 비중으로 설명하면 reject 하라. "
         "report_date_policy의 의사결정일 포함 및 매수일 제외를 준수하라. 결정일 당일 리포트가 금지됐다고 설명하면 reject 하라. "
         "일 단위 날짜만 제공되므로 실제 장중 발표 시각을 추정하지 마라. "
+        "allocation_policy가 있으면 최적화 후 비례 재분배라는 사실과 최종 비중을 확인하고 재최적화·위험 목표 보장 주장은 reject 하라. "
         "자료에 없는 기업 사실, 잘못된 날짜/수치/단위/종목/비중/출처, 리포트의 장기 목표가를 "
         "20거래일 실현 예측으로 서술한 문장, 공동 최적화의 단일 인과라고 단정한 문장, "
         "오류를 숨긴 확정적 표현은 reject 하라. 계산된 상대적 순위와 가중치 변화를 구분하라. "
