@@ -121,7 +121,7 @@ macOS: `AI_CAPSTONE_TRACE_TEXT=1 bash ./run_mac.sh`. 시연 후 PowerShell에서
 
 **검증된 기준 실행:** [GitHub Actions #44023933245](https://github.com/whd8070/AI-Capstone/actions/runs/44023933245)에서 평가 소스 `9f194165`, 결과 저장 커밋 `edce0d3`. pytest **32/32**, 수식 제안 Evals **24/24**, 설명 검증 Evals **36/36** 통과. [설명 이력](evals/results/history.csv)·[수식 이력](evals/results/formula_history.csv)에 실행 결과가 저장되어 있습니다. 이후 실행은 결과 JSON의 소스 커밋과 이력으로 추적합니다.
 
-**2026-11-30 최종 회귀 평가:** [R8 실행 #46350046497](https://github.com/whd8070/AI-Capstone/actions/runs/46350046497), 소스 `d04c2bc2`: 통합 50/50, 수식 24/24, 골든 26/26, 모의 공격 성공 0/7. [실사용·개선 증거](docs/reviews/FINAL_LLMOPS_EVIDENCE.md)에는 실제 요청 25건 및 R1~R8 측정·되돌림 근거가 있습니다. R6/R8의 수정 후 실제 Codex 설명 재시연과 팀원 승인까지 완료된 것은 아닙니다.
+**2026-11-30 최종 회귀 평가:** [R8 실행 #46350046497](https://github.com/whd8070/AI-Capstone/actions/runs/46350046497), 소스 `d04c2bc2`: 통합 50/50, 수식 24/24, 골든 26/26, 모의 공격 성공 0/7. [실사용·개선 증거](docs/reviews/FINAL_LLMOPS_EVIDENCE.md)에는 실제 요청 30건 및 R1~R8 측정·되돌림 근거가 있습니다. R6/R8은 수정 후 실제 Codex 설명 재시연에서 대상 오류가 재발하지 않았습니다. 팀원 최종 승인과 로그 필드 보완 후 실사용 재확인은 별도입니다.
 
 **측정 범위:** Evals는 **모의 LLM 응답을 통한 결정적 안전성·회귀 검사**입니다. 실제 Claude/Codex 금융 사실 판단의 정확도나 브라우저 E2E 통과를 의미하지 않습니다.
 

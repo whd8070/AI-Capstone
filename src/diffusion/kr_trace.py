@@ -195,7 +195,24 @@ def portfolio(r):
         agent_used=model_id(r.get("agent_used")), agent_warning=text(r.get("agent_warning")),
         explanation=text(r.get("explanation")), verification=verification(r.get("verification")),
         stage_seconds=r.get("stage_seconds"),
-        comparison=[{k:row.get(k) for k in ("stock_code","rank_before","rank_after","before_weight","after_weight","report_available")} for row in r.get("comparison", [])])
+        comparison=[_portfolio_comparison(row) for row in r.get("comparison", [])])
+
+
+def _portfolio_comparison(row):
+    """Preserve the trace schema; map from the engine's actual comparison row.
+
+    An explicit missing report date is False. An absent source field is unknown,
+    not evidence that a report does not exist. Never infer ranks from weights.
+    """
+    return dict(
+        stock_code=row.get("stock_code"),
+        rank_before=row.get("before_rank", row.get("rank_before")),
+        rank_after=row.get("after_rank", row.get("rank_after")),
+        before_weight=row.get("before_weight"),
+        after_weight=row.get("after_weight"),
+        report_available=(row["report_date"] is not None if "report_date" in row
+                          else row.get("report_available")),
+    )
 
 def prior_portfolio(state):
     r = state.get("kr_report_portfolio")

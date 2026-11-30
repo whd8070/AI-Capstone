@@ -72,5 +72,46 @@ class TraceTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
 
+    def test_portfolio_comparison_engine_fields_round_trip(self):
+        # Engine rows expose before_rank/after_rank and report_date, not
+        # the projected rank_before/rank_after/report_available field names.
+        rows = [
+            dict(stock_code="000100", before_rank=17, after_rank=20,
+                 before_weight=0.0195, after_weight=0.0060,
+                 report_date="2026-11-04", report_company="private source"),
+            dict(stock_code="000270", before_rank=4, after_rank=7,
+                 before_weight=0.0274, after_weight=0.0213, report_date=None),
+            dict(stock_code="000660", before_rank=35, after_rank=25,
+                 before_weight=0.0, after_weight=0.0926, report_date="2026-11-03"),
+        ]
+        expected = [
+            dict(stock_code="000100", rank_before=17, rank_after=20,
+                 before_weight=0.0195, after_weight=0.0060, report_available=True),
+            dict(stock_code="000270", rank_before=4, rank_after=7,
+                 before_weight=0.0274, after_weight=0.0213, report_available=False),
+            dict(stock_code="000660", rank_before=35, rank_after=25,
+                 before_weight=0.0, after_weight=0.0926, report_available=True),
+        ]
+        for action in ("portfolio_generate", "portfolio_ai_explain"):
+            with trace.Trace(action, {}, path=self.path) as tr:
+                tr.finish("completed", trace.portfolio({"comparison": rows}))
+        self.assertEqual(len(self.records()), 2)
+        for record in self.records():
+            self.assertEqual(record["output"]["comparison"], expected)
+        self.assertNotIn("private source", self.path.read_text(encoding="utf-8"))
+
+    def test_portfolio_comparison_missing_and_legacy_fields(self):
+        # Old projected rows can still be read; unknown source stays null.
+        result = trace.portfolio({"comparison": [
+            dict(stock_code="000100", rank_before=1, rank_after=2, report_available=False),
+            dict(stock_code="000270"),
+        ]})["comparison"]
+        self.assertEqual(result[0]["rank_before"], 1)
+        self.assertEqual(result[0]["rank_after"], 2)
+        self.assertIs(result[0]["report_available"], False)
+        for key in ("rank_before", "rank_after", "report_available"):
+            self.assertIsNone(result[1][key])
+
+
 if __name__ == "__main__":
     unittest.main()

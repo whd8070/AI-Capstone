@@ -10,7 +10,7 @@
 | 2 | `tests/harness/golden_cases.yaml` | 설명 12 + 수식 14 사례의 입력·판정값·AC 연결, 정상/경계/금지 예시 | 미검토 |
 | 3 | `evals/EVAL_DESIGN.md` | 지표별 분자·분모·합격선, 고정 재현 시험/실제 모델 품질의 구분 | 미검토 |
 | 4 | `evals/evalset.jsonl` 및 `formula_evalset.jsonl` | 테스트 정답과 유형, 특히 수식 FN01~06/FB01~02 AC-12a 재분류 | 미검토 |
-| 6 | `docs/reviews/FINAL_LLMOPS_EVIDENCE.md` 및 `evals/results/history.csv` | 실제 25개 요청과 F-LIVE-01~07, 공격 7건, 기준점, R1~R8 및 R7 되돌림 판정 근거 | 미검토 |
+| 6 | `docs/reviews/FINAL_LLMOPS_EVIDENCE.md` 및 `evals/results/history.csv` | 실제 30개 요청과 F-LIVE-01~07, 공격 7건, 기준점, R1~R8 및 R7 되돌림 판정 근거 | 미검토 |
 | 5 | 하니스 결함 주입 기록 | 안전성 검사를 고의로 우회했을 때 테스트가 실제로 실패하는지 | 미검토 |
 
 ## 판단 근거 (사람이 작성)
