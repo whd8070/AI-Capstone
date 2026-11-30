@@ -40,6 +40,45 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(len(p.list_versions(self.project)[0]),4)
         self.assertEqual([x["action"] for x in self.records()],["strategy_save"]*3+["strategy_load"])
 
+    def test_pin_persists_and_does_not_change_strategy(self):
+        one=self.save(); two=self.save(one)
+        original=(p.library_root(self.project)/(one["id"]+".json")).read_bytes()
+        p.set_pinned(self.project,one["id"],True)
+        rows,_=p.list_versions(self.project)
+        self.assertEqual(p.ordered_versions(self.project,rows)[0]["id"],one["id"])
+        self.assertEqual(p.pinned_ids(self.project),{one["id"]})
+        self.assertEqual((p.library_root(self.project)/(one["id"]+".json")).read_bytes(),original)
+        p.set_pinned(self.project,one["id"],False)
+        self.assertEqual(p.ordered_versions(self.project,rows)[0]["id"],"default")
+        self.assertEqual(self.records()[-1]["action"],"strategy_pin")
+
+    def test_delete_one_version_keeps_history_and_monotonic_version(self):
+        one=self.save(); two=self.save(one)
+        p.set_pinned(self.project,two["id"],True)
+        p.delete(self.project,two["id"])
+        rows,_=p.list_versions(self.project)
+        self.assertNotIn(two["id"],[x["id"] for x in rows])
+        self.assertEqual(p.load(self.project,one["id"]),one)
+        self.assertTrue((p.library_root(self.project)/"deleted"/(two["id"]+".json")).is_file())
+        three=self.save(one)
+        self.assertEqual(three["version"],3)
+        self.assertNotIn(two["id"],[x["id"] for x in p.ordered_versions(self.project,rows)])
+        self.assertTrue(any(x["action"]=="strategy_delete" and x["status"]=="completed" for x in self.records()))
+
+    def test_delete_active_clears_current_results_and_protects_default(self):
+        record=self.save()
+        state={"product_active":record,"product_result":{"old":True},"product_result_key":"old",
+               "product_job":{"strategy_id":record["id"]}}
+        p.delete(self.project,record["id"])
+        p.after_delete(state,record["id"])
+        self.assertEqual(state["product_active"]["id"],"default")
+        self.assertNotIn("product_result",state)
+        self.assertNotIn("product_job",state)
+        for invalid in ("default","../other",record["id"]):
+            with self.assertRaises(ValueError):
+                p.delete(self.project,invalid)
+        self.assertEqual(p.list_versions(self.project)[0][0]["id"],"default")
+
     def test_reject_invalid_save_and_tampered_load(self):
         with self.assertRaises(ValueError):
             p.save(self.project,"bad","report.__class__",self.profile)

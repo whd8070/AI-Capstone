@@ -61,6 +61,97 @@ def list_versions(project):
     return out, errors
 
 
+def _stored_id(strategy_id):
+    if not isinstance(strategy_id, str) or not re.fullmatch(r"[0-9a-f]{32}", strategy_id):
+        raise ValueError("저장된 사용자 전략을 선택하세요. 기본 전략은 삭제할 수 없습니다.")
+    return strategy_id
+
+
+def pinned_ids(project):
+    root = library_root(project) / "pins"
+    return {x.stem for x in root.glob("*.pin") if re.fullmatch(r"[0-9a-f]{32}", x.stem)}
+
+
+def ordered_versions(project, rows):
+    """Pinned versions first; default then newest unpinned. No selection side effect."""
+    pins = pinned_ids(project)
+    ordered = sorted(rows, key=lambda x: (x.get("created_at") or "", x["id"]), reverse=True)
+    return sorted(ordered, key=lambda x: 0 if x["id"] in pins else 1 if x["id"] == "default" else 2)
+
+
+def set_pinned(project, strategy_id, pinned):
+    with trace.Trace("strategy_pin", {"strategy_id": strategy_id if isinstance(strategy_id,str) and re.fullmatch(r"[0-9a-f]{32}",strategy_id) else "[INVALID ID]",
+                                      "pinned": pinned, "surface": "product"}) as tr:
+        try:
+            uid = _stored_id(strategy_id)
+            if type(pinned) is not bool:
+                raise ValueError("고정 상태가 유효하지 않습니다.")
+            rows, _ = list_versions(project)
+            record = next((x for x in rows if x["id"] == uid), None)
+            if record is None:
+                raise ValueError("저장된 전략을 찾을 수 없습니다.")
+            folder = library_root(project) / "pins"
+            marker = folder / (uid + ".pin")
+            if pinned:
+                folder.mkdir(parents=True, exist_ok=True)
+                marker.touch(exist_ok=True)
+            else:
+                marker.unlink(missing_ok=True)
+            tr.finish("completed", {**identity(record), "pinned": pinned})
+        except ValueError as exc:
+            tr.finish("rejected", error=exc)
+            raise
+        except OSError as exc:
+            tr.finish("error", error=exc)
+            raise
+
+
+def delete(project, strategy_id):
+    """Remove exactly one visible version; archive it for reproducibility."""
+    with trace.Trace("strategy_delete", {"strategy_id": strategy_id if isinstance(strategy_id,str) and re.fullmatch(r"[0-9a-f]{32}",strategy_id) else "default" if strategy_id=="default" else "[INVALID ID]",
+                                         "surface": "product"}) as tr:
+        try:
+            uid = _stored_id(strategy_id)
+            rows, _ = list_versions(project)
+            record = next((x for x in rows if x["id"] == uid), None)
+            if record is None:
+                raise ValueError("저장된 전략을 찾을 수 없습니다.")
+            root = library_root(project)
+            archive = root / "deleted"
+            archive.mkdir(parents=True, exist_ok=True)
+            target = archive / (uid + ".json")
+            if target.exists():
+                raise ValueError("삭제 기록이 이미 존재합니다. 파일을 덮어쓰지 않습니다.")
+            # Keep the original strategy and version lineage; never remove calculation files.
+            os.replace(root / (uid + ".json"), target)
+            # Stale pin marker is harmless because archived rows are not listed.
+            tr.finish("completed", {**identity(record), "archived": True})
+            return record
+        except ValueError as exc:
+            tr.finish("rejected", error=exc)
+            raise
+        except OSError as exc:
+            tr.finish("error", error=exc)
+            raise
+
+
+def after_delete(state, strategy_id):
+    if state.get("product_active", {}).get("id") == strategy_id:
+        activate(state, dict(DEFAULT, profile=DEFAULT_PROFILE.copy()))
+    if (state.get("product_job") or {}).get("strategy_id") == strategy_id:
+        state.pop("product_job", None)
+
+
+def _archived_versions(project):
+    for path in (library_root(project) / "deleted").glob("*.json"):
+        try:
+            row = _validate(json.loads(path.read_text(encoding="utf-8")))
+            if row["id"] == path.stem:
+                yield row
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+
+
 def identity(strategy):
     return dict(strategy_id=strategy["id"], strategy_version=strategy["version"],
                 formula=trace.formula(strategy["formula"]), surface="product",
@@ -86,7 +177,7 @@ def save(project, name, formula, profile, note="", explanation="", source="manua
                 raise ValueError("원본 전략을 찾을 수 없습니다. 새 전략으로 저장하세요.")
             uid = uuid.uuid4().hex
             family = old["family"] if old else uid
-            version = max((x["version"] for x in rows if x["family"] == family), default=0) + 1
+            version = max((x["version"] for x in [*rows, *_archived_versions(project)] if x["family"] == family), default=0) + 1
             record = _validate(dict(id=uid, family=family, version=version,
                          parent=old["id"] if old else None, name=name, formula=formula,
                          profile=profile, note=str(note)[:300], explanation=str(explanation)[:6000],
@@ -143,7 +234,7 @@ def matching_result(state, key):
 
 
 def activate(state, strategy):
-    """Selection is explicit; never mutate the advanced pages' active formula."""
+    """Selection is explicit; invalidate prior portfolio when the strategy changes."""
     if state.get("product_active", {}).get("id") != strategy["id"]:
         state.pop("product_result", None)
         state.pop("product_result_key", None)

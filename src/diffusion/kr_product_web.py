@@ -52,8 +52,9 @@ def _label(item):
     return f"{item['name']} · v{item['version']}"
 
 
-def _option_label(item):
-    return _label(item) if item["id"] == "default" else f"{_label(item)} · {item['id'][:6]}"
+def _option_label(item, pinned=False):
+    label = _label(item) if item["id"] == "default" else f"{_label(item)} · {item['id'][:6]}"
+    return ("📌 " if pinned else "") + label
 
 
 def _connection_link(key):
@@ -402,12 +403,15 @@ def performance_chart(nav, kind="return"):
             .encode(x=alt.X("date:T", title=None, axis=alt.Axis(format="%Y-%m", tickCount=6, labelAngle=0, grid=False)),
                     y=alt.Y("value:Q", title=title, axis=alt.Axis(format=".0%"), scale=alt.Scale(zero=True)),
                     color=alt.Color("strategy:N", title=None,
-                        scale=alt.Scale(domain=["기본 MOM+PAIR","선택 전략"], range=["#94a3b8","#2563eb"]),
+                        scale=alt.Scale(domain=["기본 MOM+PAIR","선택 전략"], range=["#64748b","#2563eb"]),
                         legend=alt.Legend(orient="top", direction="horizontal")),
                     tooltip=[alt.Tooltip("date:T", title="날짜", format="%Y-%m-%d"),
                              alt.Tooltip("strategy:N", title="전략"),alt.Tooltip("value:Q", title=title, format=".2%")])
-            .properties(height=320)
-            .configure_view(stroke=None))
+            .properties(height=320, background="#FFFFFF")
+            .configure_view(fill="#FFFFFF", stroke=None)
+            .configure_axis(labelColor="#475569", titleColor="#334155", domainColor="#CBD5E1",
+                            tickColor="#CBD5E1", gridColor="#E2E8F0", labelFontSize=12, titleFontSize=12)
+            .configure_legend(labelColor="#334155", titleColor="#334155", labelFontSize=12))
 
 
 def _job_view(folder, jobs, request_id=None, historical=False):
@@ -454,7 +458,7 @@ def _job_view(folder, jobs, request_id=None, historical=False):
             nav = pd.concat([pd.read_csv(path/"nav_before.csv",index_col=0,parse_dates=True)["nav"].rename("기본 MOM+PAIR"),
                              pd.read_csv(path/"nav_after.csv",index_col=0,parse_dates=True)["nav"].rename("선택 전략")],axis=1)
             graph = st.radio("그래프", ["누적 수익률","고점 대비 하락률"], horizontal=True, key=prefix+"_chart")
-            st.altair_chart(performance_chart(nav,"return" if graph=="누적 수익률" else "drawdown"), use_container_width=True)
+            st.altair_chart(performance_chart(nav,"return" if graph=="누적 수익률" else "drawdown"), use_container_width=True, theme=None)
             st.caption("마우스를 올리면 날짜별 수치를 확인할 수 있습니다. 스크롤로 확대되지 않습니다.")
             rows=[]
             for label,field in fields+[("연환산 수익률","annualized_return"),("연환산 변동성","annual_volatility"),("총 거래비용","total_fees")]:
@@ -482,7 +486,8 @@ def _library(project, *, compact=False):
     for error in errors:
         st.warning("읽을 수 없는 로컬 전략: " + error)
     active = st.session_state.setdefault("product_active", rows[0])
-    options = {x["id"]:x for x in rows}
+    pins = product.pinned_ids(project)
+    options = {x["id"]:x for x in product.ordered_versions(project, rows)}
     if active["id"] not in options:
         product.activate(st.session_state, rows[0])
         active = rows[0]
@@ -496,7 +501,7 @@ def _library(project, *, compact=False):
         st.caption("저장된 전략을 선택하고 불러오세요. 전략을 바꾸기 전에는 기존 선택이 유지됩니다.")
         a,b = st.columns([4,1])
         picked = a.selectbox("저장된 전략·버전", list(options), index=list(options).index(active["id"]),
-                             format_func=lambda x:_option_label(options[x]), key="product_library_pick",
+                             format_func=lambda x:_option_label(options[x], x in pins), key="product_library_pick",
                              label_visibility="collapsed")
         if b.button("불러오기", key="product_load", use_container_width=True):
             try:
@@ -505,6 +510,42 @@ def _library(project, *, compact=False):
                 st.rerun()
             except Exception as exc:
                 st.error(str(exc))
+        if not compact:
+            st.caption("목록에서 고른 전략을 관리합니다. 고정/고정 해제는 현재 적용 전략을 변경하지 않습니다.")
+            pin, remove = st.columns(2)
+            if pin.button("고정 해제" if picked in pins else "상단 고정", key="product_pin",
+                          disabled=picked=="default", use_container_width=True):
+                try:
+                    product.set_pinned(project, picked, picked not in pins)
+                    st.session_state["product_pending_selection"] = picked
+                    st.session_state["product_notice"] = "고정을 해제했습니다." if picked in pins else "전략을 상단에 고정했습니다."
+                    st.rerun()
+                except (ValueError,OSError) as exc:
+                    st.error(str(exc))
+            if remove.button("전략 삭제", key="product_delete", disabled=picked=="default", use_container_width=True):
+                st.session_state["product_delete_target"] = picked
+            target = st.session_state.get("product_delete_target")
+            if target is not None and target != picked:
+                st.session_state.pop("product_delete_target", None)
+            elif target is not None and target != "default" and target in options:
+                st.warning(f"'{_label(options[target])}' 버전만 삭제할까요? "
+                           "다른 버전과 과거 성과 기록은 유지됩니다. 현재 적용 중이라면 기본 전략으로 전환합니다.")
+                yes, no = st.columns(2)
+                if yes.button("삭제 확인", key="product_delete_confirm", use_container_width=True):
+                    try:
+                        product.delete(project, target)
+                        product.after_delete(st.session_state, target)
+                        st.session_state.pop("product_delete_target", None)
+                        st.session_state["product_pending_selection"] = st.session_state["product_active"]["id"]
+                        st.session_state["product_notice"] = "전략을 보관함에서 삭제했습니다. 과거 계산 기록은 보존했습니다."
+                        st.rerun()
+                    except (ValueError,OSError) as exc:
+                        st.error(str(exc))
+                if no.button("취소", key="product_delete_cancel", use_container_width=True):
+                    st.session_state.pop("product_delete_target", None)
+                    st.rerun()
+        else:
+            st.button("전략 보관함 관리", key="product_manage_library", on_click=go, args=("home",))
         st.markdown(f"**현재 선택:** {_label(active)}")
         st.caption(f"최소 편입 비중 {active.get('min_weight_pct',0.):.2f}% · 0%는 필터 미사용")
         if not compact and active.get("explanation"):

@@ -66,6 +66,36 @@ class ProductUITests(unittest.TestCase):
         self.assertNotIn("selection",chart)
         self.assertEqual(chart["encoding"]["y"]["axis"]["format"],".0%")
         self.assertEqual(chart["encoding"]["x"]["axis"]["format"],"%Y-%m")
+        self.assertEqual(chart["background"],"#FFFFFF")
+        self.assertEqual(chart["config"]["view"]["fill"],"#FFFFFF")
+        self.assertEqual(chart["config"]["axis"]["labelColor"],"#475569")
+
+    def test_library_pin_cancel_and_confirm_delete(self):
+        import kr_product as product
+        import kr_trace as trace
+        root=Path(self.tmp.name)
+        with patch.object(trace,"PATH",root/"trace.jsonl"):
+            record=product.save(root,"고정 테스트",product.DEFAULT_FORMULA,product.DEFAULT_PROFILE)[0]
+            uid=record["id"]
+            self.app.run()
+            self.app.selectbox(key="product_library_pick").set_value(uid).run()
+            self.assertFalse(self.app.exception)
+            self.app.button(key="product_pin").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(product.pinned_ids(root),{uid})
+            self.assertTrue(self.app.selectbox(key="product_library_pick").options[0].startswith("📌"))
+            self.assertEqual(self.app.session_state["product_active"]["id"],"default")
+            self.app.button(key="product_delete").click().run()
+            self.app.button(key="product_delete_cancel").click().run()
+            self.assertIn(uid,[x["id"] for x in product.list_versions(root)[0]])
+            self.app.button(key="product_load").click().run()
+            self.assertEqual(self.app.session_state["product_active"]["id"],uid)
+            self.app.button(key="product_delete").click().run()
+            self.app.button(key="product_delete_confirm").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(self.app.session_state["product_active"]["id"],"default")
+            self.assertNotIn(uid,[x["id"] for x in product.list_versions(root)[0]])
+            self.assertTrue(self.app.button(key="product_delete").disabled)
 
     def test_design_draft_survives_page_switch(self):
         self.navigate("design")
