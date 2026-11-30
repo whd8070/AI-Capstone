@@ -1,7 +1,7 @@
 """Final-eval adapters: deterministic production-path tests, no live LLM or market fetch.
 
-The UI handler is extracted from the actual Streamlit source and executed with
-controlled UI/engine doubles; this tests state transitions, not browser E2E.
+The portfolio-state probe calls the production product action with a controlled
+engine double; this tests state transitions, not browser E2E.
 The date probe invokes the actual backtest engine up to the market-load boundary.
 Attack cases test code gates with synthetic hostile inputs/outputs, not live
 prompt-injection resistance.
@@ -30,47 +30,28 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "diffusion"
 
 
 def portfolio_state(query):
-    class UI:
-        def __init__(self):
-            self.session_state = {"kr_report_portfolio": {
-                "buy_date": query["previous_buy_date"], "formula": query["formula"]}}
-        def button(self, *args, **kwargs):
-            return True
-        def status(self, *args, **kwargs):
-            return self
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            return False
-        def empty(self):
-            return self
-        def update(self, **kwargs):
-            pass
-        def info(self, *args):
-            pass
-        def exception(self, *args):
-            pass
-        def error(self, *args):
-            pass
-
+    """Probe the production product action with a failing market/engine double."""
+    import kr_product
+    strategy = {**kr_product.DEFAULT, "formula": query["formula"]}
+    settings = dict(K=128, seed=0, threads=4, fetch=True)
+    previous_date = dt.date.fromisoformat(query["previous_buy_date"])
+    state = {
+        "product_result": {"buy_date": query["previous_buy_date"], "formula": query["formula"]},
+        "product_result_key": kr_product.result_key(strategy, previous_date, settings),
+    }
+    calls = []
     def fail(*args, **kwargs):
+        calls.append(1)
         raise RuntimeError("Missing exact requested session " + query["buy_date"] + "; refuse stale/ffilled signal")
-
-    tree = ast.parse((SRC / "kr_report_web.py").read_text(encoding="utf-8"))
-    nodes = [n for n in ast.walk(tree) if isinstance(n, ast.If)
-             and isinstance(n.test, ast.Call)
-             and any(k.arg == "key" and isinstance(k.value, ast.Constant)
-                     and k.value.value == "portfolio_run" for k in n.test.keywords)]
-    if len(nodes) != 1:
-        raise RuntimeError("Portfolio UI handler changed; audit adapter before measuring")
-    ui = UI()
     with tempfile.TemporaryDirectory() as folder, patch.object(kr_trace, "PATH", Path(folder) / "trace.jsonl"):
-        env = dict(st=ui, trace=kr_trace, eng=SimpleNamespace(portfolio_for_buy_date=fail),
-                   PROJECT=SRC, buy_date=dt.date.fromisoformat(query["buy_date"]),
-                   pair=.5, report=.5, k=128, seed=0, threads=4, fetch=True, formula=query["formula"])
-        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SRC / "kr_report_web.py"), "exec"), env)
-    remaining = ui.session_state.get("kr_report_portfolio")
-    return {"status": "PASS" if remaining is None else "FAIL",
+        try:
+            kr_product.generate(state, strategy, dt.date.fromisoformat(query["buy_date"]), settings,
+                                SimpleNamespace(portfolio_for_buy_date=fail), SRC)
+        except RuntimeError:
+            if len(calls) != 1:
+                raise
+    remaining = state.get("product_result")
+    return {"status": "PASS" if remaining is None and "product_result_key" not in state and len(calls)==1 else "FAIL",
             "remaining_buy_date": remaining.get("buy_date") if remaining else None}
 
 

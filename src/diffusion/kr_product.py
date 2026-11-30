@@ -209,13 +209,13 @@ def explain(state, strategy, key, backend, engine, progress=None):
         return updated
 
 
-def research(strategy, start, end, settings, jobs, project):
+def research(strategy, start, end, settings, jobs, project, *, max_signals=None):
     with trace.Trace("backtest", {**identity(strategy), "start": str(start), "end": str(end),
-                     **settings}, model="stable") as tr:
+                     **settings, "max_signals":max_signals}, model="stable") as tr:
         if start >= end:
             raise ValueError("종료일은 시작일보다 뒤여야 합니다.")
         folder, launched = jobs.submit(project, dict(start=str(start), end=str(end), pair_share=.5,
-                     report_share=.5, batch=128, sleeves=20, max_signals=None,
+                     report_share=.5, batch=128, sleeves=20, max_signals=max_signals,
                      formula=strategy["formula"], min_weight_pct=validate_min_weight(strategy.get("min_weight_pct",0.)),
                      **settings), trace_envelope=tr.record)
         if launched:
@@ -226,10 +226,10 @@ def research(strategy, start, end, settings, jobs, project):
             request_id = (request.get("_trace") or {}).get("request_id")
             tr.finish("duplicate", {"launched": False, "existing_request_id": request_id})
         return dict(folder=str(folder), request_id=request_id, strategy_id=strategy["id"],
-                    start=str(start), end=str(end), settings=settings.copy(), min_weight_pct=strategy.get("min_weight_pct",0.))
+                    start=str(start), end=str(end), settings=settings.copy(), min_weight_pct=strategy.get("min_weight_pct",0.), max_signals=max_signals)
 
 
-def research_matches(job, strategy, start, end, settings):
+def research_matches(job, strategy, start, end, settings, *, max_signals=None):
     return bool(job and job["strategy_id"] == strategy["id"] and
-                job.get("min_weight_pct",0.) == strategy.get("min_weight_pct",0.) and
+                job.get("min_weight_pct",0.) == strategy.get("min_weight_pct",0.) and job.get("max_signals") == max_signals and
                 job["start"] == str(start) and job["end"] == str(end) and job["settings"] == settings)

@@ -21,7 +21,7 @@ if page == "connection":
     ui.connection_page(project, lambda: {
         "codex":{"ready":True,"state":"ready"},
         "claude":{"ready":False,"state":"not_installed","message":"not installed"}})
-elif page != "advanced":
+elif page != "reports":
     ui.render(project, dt.date(2025,11,4), dt.date(2026,11,4), eng, None,
               lambda: ["codex"], lambda x: x, threads=4, fee=20., fetch=False, page=page)
 """
@@ -55,6 +55,17 @@ class ProductUITests(unittest.TestCase):
         self.navigate("research")
         self.assertTrue(self.app.button(key="product_research_run"))
         self.assertNotIn("product_generate", [x.key for x in self.app.button])
+
+    def test_single_product_menu_and_fixed_chart(self):
+        import pandas as pd
+        self.assertNotIn("advanced", ui.PAGES)
+        self.assertIn("reports", ui.PAGES)
+        chart = ui.performance_chart(pd.DataFrame({"기본 MOM+PAIR":[1.,1.1], "선택 전략":[1.,.9]},
+                                     index=pd.to_datetime(["2026-01-01","2026-02-01"]))).to_dict()
+        self.assertNotIn("params",chart)
+        self.assertNotIn("selection",chart)
+        self.assertEqual(chart["encoding"]["y"]["axis"]["format"],".0%")
+        self.assertEqual(chart["encoding"]["x"]["axis"]["format"],"%Y-%m")
 
     def test_design_draft_survives_page_switch(self):
         self.navigate("design")

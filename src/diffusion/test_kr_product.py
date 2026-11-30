@@ -121,6 +121,16 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(jobs.submit.call_args.args[1]["min_weight_pct"],.5)
         self.assertEqual(self.records()[-1]["output"]["allocation_policy"]["min_weight_pct"],.5)
 
+    def test_smoke_and_full_backtest_are_distinct(self):
+        jobs=Mock()
+        jobs.submit.return_value=(self.project/"job",True)
+        start=dt.date(2026,10,27)
+        opts={**self.settings,"fee_bps_side":20.}
+        result=p.research(p.DEFAULT,start,self.day,opts,jobs,self.project,max_signals=5)
+        self.assertEqual(jobs.submit.call_args.args[1]["max_signals"],5)
+        self.assertTrue(p.research_matches(result,p.DEFAULT,start,self.day,opts,max_signals=5))
+        self.assertFalse(p.research_matches(result,p.DEFAULT,start,self.day,opts))
+
     def test_invalid_period_does_not_submit(self):
         jobs=Mock()
         with self.assertRaises(ValueError):

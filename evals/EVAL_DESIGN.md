@@ -30,7 +30,7 @@
 
 수식 JSONL은 `id/category/ac/mode/profile/outputs/note/max_attempts/expect` 필드를 가집니다. 실제 `kr_formula_agent.propose()`를 호출하되 Claude 응답만 사전 고정된 응답으로 대체합니다. 실제 수식 파서·진단기를 통해 문법 오류, 피드백, 최대 3회 재시도·규칙 대체를 검사합니다. 정상 제안은 AC-12a, 오류·대체는 AC-12b, 금지 입력은 AC-10c에 연결합니다.
 
-기대 정답을 함수에 그대로 반환하거나 예외를 PASS 처리하지 않습니다. **AC-12c의 골든은 수식 `blend()`의 수치 계산까지만 검증**하며, ④에서 적용 버튼을 누른 뒤 ②·①까지 이어지는 브라우저 E2E는 별도 확인이 필요합니다.
+기대 정답을 함수에 그대로 반환하거나 예외를 PASS 처리하지 않습니다. **AC-12c의 골든은 수식 `blend()`의 수치 계산까지만 검증**하며, 전략 만들기에서 검사·저장한 뒤 추천 종목·비중 및 과거 성과까지 이어지는 브라우저 E2E는 별도 확인이 필요합니다.
 
 ## 3. 실행·기록·기준선
 
@@ -60,3 +60,5 @@ python evals/run_evals.py --change "manual reproduction" --golden "26 golden cas
 P30·M30·G30(실제 LLM의 주장 검증), TIME50·EXTRACT100·REPORT20(별도 수치 시험)은 현재 오프라인 74건으로 실측했다고 주장하지 않습니다. 실제 모델의 성향 적합도·초보자 사용성·투자 성과도 해당 Evals의 측정 대상이 아닙니다.
 
 결함 주입 기록: [설명 하니스](../docs/prompts/delegation_verification_golden.md) · [수식 하니스](../docs/prompts/delegation_formula_golden.md) · [Evals 러너](../docs/prompts/delegation_evals.md).
+
+단일 제품 화면 전환: F-LIVE-01의 실패 상태 검사는 기존 Streamlit 핸들러 대신 실제 `kr_product.generate`를 호출한다. 실패 엔진 대역, 이전 결과 미노출 기대값 및 evalset은 유지하며, 구 어댑터 측정과 신규 회귀 측정을 구분한다.

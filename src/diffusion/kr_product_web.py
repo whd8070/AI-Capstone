@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import pandas as pd
+import altair as alt
 import streamlit as st
 
 import kr_product as product
@@ -23,7 +24,7 @@ PAGES = {
     "research": "과거 투자 성과 확인",
     "portfolio": "추천 종목·비중 받기",
     "connection": "AI 연결 설정",
-    "advanced": "고급 분석 (기존 ①~④)",
+    "reports": "리포트 데이터 업데이트",
 }
 TASKS = {
     "design": ("어떤 정보를 믿고 투자할지 정해 보세요.", "성향에 맞는 투자 기준을 제안받고 이름을 붙여 저장합니다.", "새 전략 만들기"),
@@ -39,7 +40,7 @@ def go(page):
 def remember_inputs():
     """Keep editable inputs when their page is not mounted; never keep button state."""
     keys = ("product_library_pick", "product_design_mode", "product_buy", "product_period",
-            "product_end", "product_start", "product_explain_backend")
+            "product_end", "product_start", "product_explain_backend", "product_smoke")
     suffixes = ("base", "trust", "report_use", "conflict", "note", "method", "backend", "name", "formula", "min_weight")
     for key in list(st.session_state):
         if key in keys or (key.startswith("product_design_") and
@@ -114,6 +115,7 @@ def _diagnosis(formula, profile):
     for col, (name, key) in zip(st.columns(3), [("시장 흐름", "mom"), ("AI 전망", "pair"), ("리포트", "report")]):
         col.metric(name, f"{info['share'][key]:.0%}")
     st.caption("표본 순위에 대한 영향도이며 실제 투자 비중이나 수익률이 아닙니다.")
+    st.caption(f"기본 수식과 순위 유사도: {info['similarity_to_default'] if info['similarity_to_default'] is not None else 'N/A'} · 상위 10종목 중복 {info['top10_overlap_with_default']}개 · 다음 거래일 상위 종목 유지 {info['top10_kept_next_day']}개")
     for issue in issues:
         st.warning(issue)
     return info
@@ -170,6 +172,15 @@ def _design(project, active, connected_agents, display_agent):
             st.info(result["stop_reason"])
         for issue in result.get("issues", []):
             st.warning(issue)
+        with st.expander("AI 제안·수식 검사 상세"):
+            st.caption(f"호출 {result.get('usage',{}).get('calls',0)}회 · 토큰 {result.get('usage',{}).get('tokens',0)}")
+            for attempt in result.get("attempts", []):
+                st.code(attempt.get("formula", ""), language="text")
+                if attempt.get("error"):
+                    st.error(attempt["error"])
+                for issue in attempt.get("issues", []):
+                    st.warning(issue)
+            st.json(result["diag"], expanded=False)
     st.markdown("#### 3. 투자 기준 확인 및 저장")
     if draft:
         info = draft["result"]["diag"]
@@ -311,7 +322,25 @@ def _portfolio(project, active, default_day, settings, eng, jobs, connected_agen
     if result is None:
         st.info("아직 현재 전략·매수일의 계산 결과가 없습니다.")
         return
-    st.dataframe(pd.DataFrame(holdings), hide_index=True, use_container_width=True)
+    held_only = st.checkbox("편입 종목만 표시", value=True, key="product_holdings_only")
+    st.dataframe(pd.DataFrame(eng.display_portfolio_rows(result["comparison"], held_only=held_only)), hide_index=True, use_container_width=True)
+    with st.expander("상세 분석 · 시나리오, 순위 및 검증 근거"):
+        scenarios = []
+        for label, field in [("기본 MOM+PAIR","scenario_before"),("선택 전략","scenario_after")]:
+            values = result.get(field, {})
+            scenarios.append({"전략":label, **{name:f"{values[key]:.2%}" for key,name in [("mean_20d","평균"),("median_20d","중앙값"),("q05_20d","하위 5%"),("simulated_loss_frequency","음수 시나리오 비율")] if key in values}})
+        st.dataframe(pd.DataFrame(scenarios), hide_index=True)
+        st.caption("생성 시나리오의 경험적 통계이며 실제 확률 보정 결과가 아닙니다.")
+        items = result.get("analysis_facts",{}).get("holdings",[])
+        if items:
+            st.dataframe(pd.DataFrame(items), hide_index=True)
+        st.markdown("**검증 기록**")
+        st.json(result.get("verification",{}), expanded=False)
+        st.markdown("**사용한 리포트 근거**")
+        st.json(result.get("compact",[]), expanded=False)
+        st.markdown("**계산 단계별 소요 시간**")
+        st.json(result.get("stage_seconds",{}), expanded=False)
+        st.download_button("현재 설명 TXT", result["explanation"], file_name=f"explanation_{date}.txt", key="product_all_explanation")
     st.download_button("포트폴리오 CSV 다운로드", pd.DataFrame(result["comparison"]).to_csv(index=False).encode("utf-8-sig"),
                        file_name=f"portfolio_{date}.csv", mime="text/csv", key="product_portfolio_csv")
 
@@ -330,54 +359,122 @@ def _research(project, active, first, last, settings, jobs):
     else:
         start = max(first, (pd.Timestamp(end)-pd.DateOffset(months={"3개월":3,"6개월":6,"1년":12}[period])).date())
         st.caption(f"시작 신호일: {start} (컨센서스 보유 시작일 이후)")
+    smoke = st.checkbox("빠른 점검 · 처음 5개 신호만 계산 (정식 성과 아님)", key="product_smoke")
     if st.button("과거 성과 분석 시작", type="primary", disabled=start >= end, key="product_research_run", use_container_width=True):
         st.session_state.pop("product_job", None)
         try:
-            st.session_state["product_job"] = product.research(active, start, end, settings, jobs, project)
+            st.session_state["product_job"] = product.research(active, start, end, settings, jobs, project, max_signals=5 if smoke else None)
         except Exception as exc:
             st.error(f"백테스트 시작 실패: {exc}")
     st.markdown("#### 2. 성과 분석 결과")
-    job = st.session_state.get("product_job")
-    if not product.research_matches(job, active, start, end, settings):
-        st.info("현재 전략·기간의 백테스트를 요청하세요. 이전 작업은 고급 분석에서 조회할 수 있습니다.")
-        return
-
-    @st.fragment(run_every="5s")
-    def show():
-        folder = Path(job["folder"])
-        try:
-            req = json.loads((folder/"request.json").read_text(encoding="utf-8"))
-            if (req.get("_trace") or {}).get("request_id") != job["request_id"]:
-                st.warning("이 작업은 다른 실행으로 갱신되었습니다. 고급 분석에서 확인하세요.")
-                return
-            state = jobs.status(folder)
-            phase = state.get("status")
-            if phase in ("running", "queued"):
-                st.info("백테스트 실행 중 · " + str(state.get("step", "")))
-                if state.get("total"):
-                    st.progress(min(1., state.get("progress",0)/state["total"]))
-            elif phase == "failed":
-                st.error(state.get("error", "백테스트 실패"))
-            elif phase == "done":
-                path = Path(state["result_path"])
-                metrics = json.loads((path/"metrics.json").read_text(encoding="utf-8"))
-                m = metrics["after"]
-                st.caption(f"전략 {_label(active)} · 실제 평가 범위 {m.get('first_signal_date')} ~ {m.get('last_mark_date')}")
-                cols = st.columns(3)
-                for col, label, field in zip(cols, ["누적 수익률","Sharpe","최대 낙폭"], ["total_return","sharpe","max_drawdown"]):
-                    x = m.get(field)
-                    col.metric(label, "N/A" if x is None else f"{x:.3f}" if field=="sharpe" else f"{x:.2%}")
-                nav = pd.concat([pd.read_csv(path/"nav_before.csv",index_col=0,parse_dates=True)["nav"].rename("기본 MOM+PAIR"),
-                                 pd.read_csv(path/"nav_after.csv",index_col=0,parse_dates=True)["nav"].rename("선택 전략")],axis=1)
-                st.line_chart(nav)
-                st.caption("편도 거래비용 반영 · 세금/슬리피지 미반영 · 과거 성과는 미래 수익을 보장하지 않습니다.")
-                st.download_button("날짜별 순위·비중 CSV", (path/"daily_rank_weights.csv").read_bytes(),
-                                   file_name="backtest_rank_weights.csv", mime="text/csv", key="product_bt_csv")
+    current = st.session_state.get("product_job")
+    job = current if product.research_matches(current, active, start, end, settings, max_signals=5 if smoke else None) else None
+    if job is None:
+        st.info("현재 선택한 전략·기간·설정의 결과가 없습니다. 이전 작업은 아래에서 별도로 확인하세요.")
+    else:
+        _job_view(Path(job["folder"]), jobs, request_id=job["request_id"])
+    with st.expander("이전 백테스트 작업 보기"):
+        if jobs is not None:
+            folders = sorted((x for x in jobs.jobs_root(project).iterdir() if x.is_dir() and (x/"request.json").exists()),
+                             key=lambda x:x.stat().st_mtime, reverse=True)
+            if folders:
+                def title(folder):
+                    try:
+                        req = json.loads((folder/"request.json").read_text(encoding="utf-8"))
+                        return f"{req.get('start')} ~ {req.get('end')} · {jobs.status(folder).get('status')} · {folder.name}"
+                    except (ValueError,OSError):
+                        return folder.name
+                chosen = st.selectbox("저장된 이전 작업", folders, format_func=title, key="product_history_pick")
+                st.caption("이전 작업의 수식과 설정은 현재 선택한 전략과 다를 수 있습니다.")
+                _job_view(chosen, jobs, historical=True)
             else:
-                st.warning("작업 상태를 확인할 수 없습니다.")
-        except Exception as exc:
-            st.error(f"작업 조회 실패: {exc}")
-    show()
+                st.caption("이전 작업이 없습니다.")
+
+
+def performance_chart(nav, kind="return"):
+    """Fixed axes: no bind=scales, wheel zoom or drag/pan. Hover tooltip only."""
+    frame = nav.copy().sort_index()
+    values = frame - 1 if kind == "return" else frame / frame.cummax() - 1
+    values.index.name = "date"
+    long = values.reset_index().melt(id_vars="date", var_name="strategy", value_name="value")
+    title = "누적 수익률" if kind == "return" else "고점 대비 하락률"
+    return (alt.Chart(long).mark_line(strokeWidth=2.4, clip=True)
+            .encode(x=alt.X("date:T", title=None, axis=alt.Axis(format="%Y-%m", tickCount=6, labelAngle=0, grid=False)),
+                    y=alt.Y("value:Q", title=title, axis=alt.Axis(format=".0%"), scale=alt.Scale(zero=True)),
+                    color=alt.Color("strategy:N", title=None,
+                        scale=alt.Scale(domain=["기본 MOM+PAIR","선택 전략"], range=["#94a3b8","#2563eb"]),
+                        legend=alt.Legend(orient="top", direction="horizontal")),
+                    tooltip=[alt.Tooltip("date:T", title="날짜", format="%Y-%m-%d"),
+                             alt.Tooltip("strategy:N", title="전략"),alt.Tooltip("value:Q", title=title, format=".2%")])
+            .properties(height=320)
+            .configure_view(stroke=None))
+
+
+def _job_view(folder, jobs, request_id=None, historical=False):
+    prefix = "product_history" if historical else "product_current"
+    try:
+        req = json.loads((folder/"request.json").read_text(encoding="utf-8"))
+        if request_id is not None and (req.get("_trace") or {}).get("request_id") != request_id:
+            st.warning("다른 요청으로 갱신된 작업입니다. 이전 작업 목록에서 확인하세요.")
+            return
+        state = jobs.status(folder)
+        st.caption(f"요청 기간 {req.get('start')} ~ {req.get('end')} · 최소 비중 {req.get('min_weight_pct',0.):.2f}%")
+        if req.get("max_signals"):
+            st.warning(f"빠른 점검: 최대 {req['max_signals']}개 신호 · 정식 기간 성과 아님")
+        with st.expander("계산 수식 및 실행 설정"):
+            st.code(req.get("formula") or "수식 도입 전 작업", language="text")
+            st.caption(f"편도 수수료 {req.get('fee_bps_side','-')}bp · K={req.get('K','-')} · seed={req.get('seed','-')}")
+        if state.get("status") in ("running","queued"):
+            @st.fragment(run_every="3s")
+            def poll():
+                now = jobs.status(folder)
+                if now.get("status") not in ("running","queued"):
+                    st.rerun()
+                st.info("백테스트 실행 중 · " + str(now.get("step","")))
+                if now.get("total"):
+                    st.progress(min(1.,now.get("progress",0)/now["total"]),
+                                text=f"{now.get('progress',0)}/{now['total']} 신호")
+                else:
+                    st.caption("작업 시작 대기 또는 초기 데이터 처리 중입니다. 장시간 진행이 없으면 실행 로그를 확인하세요.")
+            poll()
+        elif state.get("status") == "failed":
+            st.error(state.get("error","백테스트 실패"))
+        elif state.get("status") == "done":
+            path = Path(state["result_path"])
+            metrics = json.loads((path/"metrics.json").read_text(encoding="utf-8"))
+            base, m = metrics["before"],metrics["after"]
+            st.caption(f"실제 평가 범위 {m.get('first_signal_date')} ~ {m.get('last_mark_date')}")
+            if m.get("requested_end_date") != m.get("effective_end_date"):
+                st.info(f"종료일 조정: {m.get('requested_end_date')} → {m.get('effective_end_date')}")
+            fields = [("누적 수익률","total_return"),("Sharpe","sharpe"),("최대 낙폭","max_drawdown")]
+            for col,(label,field) in zip(st.columns(3),fields):
+                x, b = m.get(field),base.get(field)
+                fmt = lambda n: "N/A" if n is None else f"{n:.3f}" if field=="sharpe" else f"{n:.2%}"
+                col.metric(label,fmt(x), help=f"기본 MOM+PAIR: {fmt(b)}")
+            nav = pd.concat([pd.read_csv(path/"nav_before.csv",index_col=0,parse_dates=True)["nav"].rename("기본 MOM+PAIR"),
+                             pd.read_csv(path/"nav_after.csv",index_col=0,parse_dates=True)["nav"].rename("선택 전략")],axis=1)
+            graph = st.radio("그래프", ["누적 수익률","고점 대비 하락률"], horizontal=True, key=prefix+"_chart")
+            st.altair_chart(performance_chart(nav,"return" if graph=="누적 수익률" else "drawdown"), use_container_width=True)
+            st.caption("마우스를 올리면 날짜별 수치를 확인할 수 있습니다. 스크롤로 확대되지 않습니다.")
+            rows=[]
+            for label,field in fields+[("연환산 수익률","annualized_return"),("연환산 변동성","annual_volatility"),("총 거래비용","total_fees")]:
+                def fmt(x):
+                    return "N/A" if x is None else f"{x:.3f}" if field=="sharpe" else f"{x:.6f} NAV" if field=="total_fees" else f"{x:.2%}"
+                rows.append({"지표":label,"기본 MOM+PAIR":fmt(base.get(field)),"선택 전략":fmt(m.get(field))})
+            st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+            st.caption("편도 거래비용 반영 · 세금/슬리피지 미반영 · 과거 성과는 미래 수익을 보장하지 않습니다.")
+            with st.expander("날짜별 순위·비중 상세"):
+                st.dataframe(pd.read_csv(path/"daily_rank_weights.csv",dtype={"stock_code":str}),hide_index=True)
+            st.download_button("날짜별 순위·비중 CSV", (path/"daily_rank_weights.csv").read_bytes(),
+                               file_name="backtest_rank_weights.csv", mime="text/csv", key=prefix+"_csv")
+        else:
+            st.warning("작업 상태를 확인할 수 없습니다.")
+        with st.expander("실행 로그 (최근 30줄)"):
+            log = folder/"worker.log"
+            if log.exists():
+                st.code("\n".join(log.read_text(encoding="utf-8",errors="replace").splitlines()[-30:]))
+    except Exception as exc:
+        st.error(f"작업 조회 실패: {exc}")
 
 
 def _library(project, *, compact=False):
@@ -443,9 +540,12 @@ def _home(project, first, last):
     st.markdown("#### AI를 연결하면 더 자세한 분석을 받을 수 있어요")
     st.write("Codex 또는 Claude를 연결해 투자 성향에 맞는 전략 제안과 독립 검증을 거친 종목 선정 이유를 확인하세요.")
     _connection_link("product_home_connect")
+    st.markdown("#### 투자 데이터 관리")
+    st.caption("새 증권사 리포트를 수집하고 AI로 구조화하여 최신 신호에 반영할 수 있습니다.")
+    st.button("리포트 데이터 업데이트", key="product_home_reports", on_click=go, args=("reports",))
 
 
-def render(project, first, last, eng, jobs, connected_agents, display_agent, *, threads, fee, fetch, page="home"):
+def render(project, first, last, eng, jobs, connected_agents, display_agent, *, threads, fee, fetch, page="home", get_llm_status=None):
     if page == "home":
         _home(project, first, last)
         return
@@ -455,9 +555,15 @@ def render(project, first, last, eng, jobs, connected_agents, display_agent, *, 
     config = dict(K=eng.FIXED_K, seed=eng.FIXED_SEED, threads=int(threads), fetch=bool(fetch))
     if page == "design":
         _design(project, active, connected_agents, display_agent)
+    elif page == "reports":
+        if last is None:
+            st.error("기본 리포트 데이터를 읽을 수 없습니다. 설치 상태와 원본 데이터를 확인하세요.")
+            return
+        from kr_product_collection_web import render as collection
+        collection(project, active, last, eng, connected_agents, display_agent, get_llm_status, config)
     elif page in ("portfolio", "research"):
         if first is None or last is None:
-            st.error("리포트 데이터를 읽을 수 없어 계산할 수 없습니다. 고급 분석에서 데이터 상태를 확인하세요.")
+            st.error("리포트 데이터를 읽을 수 없어 계산할 수 없습니다. 리포트 데이터 업데이트 또는 설치 상태를 확인하세요.")
             return
         if page == "portfolio":
             day = min(dt.date.today(), last + dt.timedelta(days=1))
