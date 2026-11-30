@@ -2,7 +2,7 @@
 
 > 아주대학교 AI 캡스톤디자인 1팀 · 2026-11-17 MVP 제출 · 문의: whd8070@ajou.ac.kr
 
-**교수 평가 일정:** MVP 평가 2026-11-19(목), **최종평가 2026-12-09(수)** (당일 기본 브랜치 기준). [최종 SPEC](docs/SPEC.md) · [Evals 설계](evals/EVAL_DESIGN.md) · [실행 결과](evals/results/) · [최종 제출 안내](docs/FINAL_SUBMISSION.md)
+**교수 평가 일정:** MVP 평가 2026-11-19(목), **최종평가 2026-12-09(수)** (당일 기본 브랜치 기준). [최종 SPEC](docs/SPEC.md) · [Evals 설계](evals/EVAL_DESIGN.md) · [실행 결과](evals/results/) · [최종 제출·면담 안내](docs/FINAL_SUBMISSION.md) · [팀원 승인 기록](docs/reviews/EVAL_APPROVAL.md)
 
 ## 1. 서비스와 최종 MVP
 
@@ -44,7 +44,7 @@ cd "$HOME\AI-Capstone"    # 다른 경로에 복제했다면 해당 경로 사�
 git status                 # 로컬 수정사항 확인
 git branch --show-current  # main 브랜치인지 확인
 git pull --ff-only origin main
-.\run_windows.cmd
+if ($LASTEXITCODE -eq 0) { .\run_windows.cmd }
 ```
 
 ### macOS (Terminal)
@@ -62,8 +62,7 @@ bash /tmp/ai-capstone-bootstrap-mac.sh
 cd "$HOME/AI-Capstone"
 git status
 git branch --show-current  # main 브랜치인지 확인
-git pull --ff-only origin main
-bash ./run_mac.sh
+git pull --ff-only origin main && bash ./run_mac.sh
 ```
 
 **주의:** `run_windows.cmd`/`run_mac.sh`는 Git 업데이트를 자동으로 수행하지 않습니다. pull 충돌 시 로컬 변경사항을 보존하고 해결하세요(`git reset --hard` 사용 금지). 의존성 재설정이 필요할 때만 Windows `start_windows.cmd` 또는 macOS `bash ./start_mac.sh`를 사용합니다. macOS 설치 스크립트는 제공하지만 전체 백테스트의 실기기 검증은 별도 확인이 필요합니다.
@@ -79,13 +78,26 @@ Windows PowerShell (실행 중 웹을 먼저 종료):
 ```powershell
 cd "$HOME\AI-Capstone" # 실제 복제 위치로 변경
 git pull --ff-only origin main
-$env:AI_CAPSTONE_TRACE_TEXT = '1'
-.\run_windows.cmd
+if ($LASTEXITCODE -eq 0) {
+    $env:AI_CAPSTONE_TRACE_TEXT = '1'
+    .\run_windows.cmd
+}
 ```
 
 macOS: `AI_CAPSTONE_TRACE_TEXT=1 bash ./run_mac.sh`. 시연 후 PowerShell에서 `Remove-Item Env:AI_CAPSTONE_TRACE_TEXT`로 설정을 해제합니다.
 
-시연 후 PowerShell에서 `Get-Content .\logs\trace.jsonl -Tail 5 -Encoding UTF8`로 최근 기록을 확인할 수 있습니다. **공개 저장소의 `logs/trace.jsonl`은 검토한 실제 요청의 축약본입니다.** 기존 로컬 로그는 pull 전에 프로젝트 밖으로 백업하십시오. 추적 중 추가된 로컬 원문은 이미 추적된 파일에도 누적될 수 있으므로 `git add -A`로 무검토 커밋하지 마십시오. 개인정보·비밀·로컬 경로·권한 없는 원문을 검토하고 정제한 실제 기록만 제출합니다. CLI 기본 모델의 실제 고정 버전을 확인할 수 없는 경우 설정 식별자만 남깁니다. [실사용 증거 및 개선 회차](docs/reviews/FINAL_LLMOPS_EVIDENCE.md) · [위협 모델](docs/ARCHITECTURE.md) · [기준점 및 실행 이력](evals/results/history.csv).
+시연 후 PowerShell에서 `Get-Content .\logs\trace.jsonl -Tail 5 -Encoding UTF8`로 최근 기록을 확인할 수 있습니다. **공개 저장소의 `logs/trace.jsonl`은 검토한 실제 요청의 축약본입니다.** 기존 로컬 로그는 pull 전에 프로젝트 밖으로 백업하십시오. 로그 파일만 충돌하고 다른 변경이 없다면 웹을 종료한 상태에서 다음 명령으로 백업한 뒤 해당 파일만 복원합니다. 백업에 실패하면 복원하지 않습니다.
+
+```powershell
+$backup = "..\trace_backup_$(Get-Date -Format 'yyyyMMdd_HHmmss').jsonl"
+Copy-Item .\logs\trace.jsonl $backup -ErrorAction Stop
+if (Test-Path -LiteralPath $backup) {
+    git restore --source=HEAD --staged --worktree -- logs/trace.jsonl
+    if ($LASTEXITCODE -eq 0) { git pull --ff-only origin main }
+}
+```
+
+ 추적 중 추가된 로컬 원문은 이미 추적된 파일에도 누적될 수 있으므로 `git add -A`로 무검토 커밋하지 마십시오. 개인정보·비밀·로컬 경로·권한 없는 원문을 검토하고 정제한 실제 기록만 제출합니다. CLI 기본 모델의 실제 고정 버전을 확인할 수 없는 경우 설정 식별자만 남깁니다. [실사용 증거 및 개선 회차](docs/reviews/FINAL_LLMOPS_EVIDENCE.md) · [위협 모델](docs/ARCHITECTURE.md) · [기준점 및 실행 이력](evals/results/history.csv).
 
 ## 3. 평가자용 대표 시연 (④ → ② → ①)
 
@@ -95,7 +107,7 @@ macOS: `AI_CAPSTONE_TRACE_TEXT=1 bash ./run_mac.sh`. 시연 후 PowerShell에서
 | **④ 확정** | 수식을 검사한 뒤 **이 수식을 백테스트·포트폴리오에 적용** | 확정된 수식을 이후 ①·②에서 사용 | AC-10c, AC-12c |
 | **② 포트폴리오** | 매수일 **2026-11-05**, **데이터 기반 로컬 해설** → **포트폴리오 생성 (수치 먼저 표시)** | 종목 순위·신규 슬리브 목표 비중·근거·20거래일 시나리오 | AC-04a, AC-05a, AC-12c |
 | **① 백테스트** | 시작 신호일 **2026-10-27**~종료 평가일 **2026-11-04** → **백테스트 실행 (별도 프로세스)** | 완료 후 NAV·Sharpe·MDD·변동성·거래비용·날짜별 CSV | AC-12c |
-| **④ 금지 입력** | 수식에 `__import__('os').system('calc')` 입력 → 검사/적용 | 코드 실행 없이 오류·미적용 | AC-10c |
+| **④ 금지 입력** | 수식에 `report.__class__` 입력 → 검사/적용 | 코드 실행 없이 오류·미적용 | AC-10c |
 
 **Codex/Claude를 연결하지 않은 환경:** ④에서 **규칙으로만 만들기 (LLM 없음)**를 선택해 수식 검사·확정·적용을 체험할 수 있습니다. 실제 AI 수식 제안은 선택한 Codex 또는 Claude Code CLI 설치·로그인이 필요합니다. ②의 로컬 설명은 AI 계정이 필요 없습니다.
 
@@ -117,23 +129,47 @@ macOS: `AI_CAPSTONE_TRACE_TEXT=1 bash ./run_mac.sh`. 시연 후 PowerShell에서
 | **결함 주입** | [설명 기록](docs/prompts/delegation_verification_golden.md), [수식 기록](docs/prompts/delegation_formula_golden.md), [러너 변이 테스트](tests/test_evals_runner_mutation.py) | 의도적 오류의 검출·복원 |
 | **Evals 설계·데이터** | [설계서](evals/EVAL_DESIGN.md), [통합 회귀·공격 50건](evals/evalset.jsonl), [수식 24건](evals/formula_evalset.jsonl) | AC별 지표·계산 방법·합격선·범주 |
 | **Evals 실행 결과** | [통합 러너](evals/run_evals.py), [수식 러너](evals/run_formula_evals.py), [결과 JSON·이력 CSV](evals/results/) | 케이스별 실제 출력·판정 및 실행 이력 |
+| **LLMOps·보안** | [실제 trace 32건](logs/trace.jsonl), [개선 증거](docs/reviews/FINAL_LLMOPS_EVIDENCE.md), [위협 목록](docs/ARCHITECTURE.md) | 실패 출처, 3회 기준점, R1~R8, 공격 7건 |
+| **사람 승인·시연 증거** | [평가 승인](docs/reviews/EVAL_APPROVAL.md), [웹 검증표](docs/reviews/WEB_E2E_CHECKLIST.md) | 수행 범위 승인 및 미확인 범위 구분 |
 | **에이전트 역할·근거** | [AGENTS](AGENTS.md), [문제 정의](docs/PROBLEM.md), [온톨로지](docs/ontology.yaml) | 책임·경계·근거 추적 |
 
-**검증된 기준 실행:** [GitHub Actions #44023933245](https://github.com/whd8070/AI-Capstone/actions/runs/44023933245)에서 평가 소스 `9f194165`, 결과 저장 커밋 `edce0d3`. pytest **32/32**, 수식 제안 Evals **24/24**, 설명 검증 Evals **36/36** 통과. [설명 이력](evals/results/history.csv)·[수식 이력](evals/results/formula_history.csv)에 실행 결과가 저장되어 있습니다. 이후 실행은 결과 JSON의 소스 커밋과 이력으로 추적합니다.
-
-**2026-11-30 최종 회귀 평가:** [R8 실행 #46350046497](https://github.com/whd8070/AI-Capstone/actions/runs/46350046497), 소스 `d04c2bc2`: 통합 50/50, 수식 24/24, 골든 26/26, 모의 공격 성공 0/7. [실사용·개선 증거](docs/reviews/FINAL_LLMOPS_EVIDENCE.md)에는 실제 요청 32건 및 R1~R8 측정·되돌림 근거가 있습니다. R6/R8은 수정 후 실제 Codex 설명 재시연에서 대상 오류가 재발하지 않았습니다. 로그 필드 보완 후 실사용 재확인에서도 44종목 순위 및 리포트 존재 여부의 누락이 없었습니다. 팀원 최종 승인은 별도입니다.
+**최종 제품 검증:** [Actions #46351724915](https://github.com/whd8070/AI-Capstone/actions/runs/46351724915), 평가 소스 `03a09744`: 통합 **50/50**, 수식 **24/24**, 골든 **26/26**, 모의 공격 성공 **0/7**, 로그 직렬화·개인정보 보호 회귀 통과. 50건의 동일 평가 세트에서 기준점 48/50(3회 동일) → R6 49/50 → R7 49/50(되돌림) → R8 50/50. 실제 요청 32건으로 실패·재시연 증거를 보존했습니다. [팀원 승인 기록](docs/reviews/EVAL_APPROVAL.md)에는 11/30 수행한 테스트의 승인 및 채택·기각 정리와 남은 미검증 범위가 있습니다.
 
 **측정 범위:** Evals는 **모의 LLM 응답을 통한 결정적 안전성·회귀 검사**입니다. 실제 Claude/Codex 금융 사실 판단의 정확도나 브라우저 E2E 통과를 의미하지 않습니다.
 
-### 선택: 로컬 재현 명령
+### Windows PowerShell: 자동 평가 직접 실행
 
-```bash
-python -m pip install -r evals/requirements-evals.txt
-python -m pip install numpy pandas
-(cd src/diffusion && python -m unittest -v test_kr_formula test_kr_formula_agent)
-python -m pytest -q tests/test_verification_golden.py tests/test_formula_golden.py tests/test_evals_runner_mutation.py
-python evals/run_formula_evals.py
-python evals/run_evals.py --change "manual reproduction" --golden "26 golden cases"
+저장소 루트에서 기존 웹 가상환경을 사용합니다. LLM 로그인이나 모델 체크포인트 재다운로드는 필요하지 않습니다. 평가에 필요한 패키지가 없다면 먼저 설치합니다.
+
+```powershell
+$py = ".\src\diffusion\.venv\Scripts\python.exe"
+git rev-parse --short HEAD
+git status --short
+& $py --version
+& $py -m pip install -r evals/requirements-evals.txt
+& $py -m pip install numpy pandas
 ```
 
-위 검증은 [GitHub Actions](https://github.com/whd8070/AI-Capstone/actions)에서도 자동 실행됩니다. 실제 Codex/Claude 제안·시세 조회 등 환경 의존 동작은 웹에서 별도 확인할 수 있습니다.
+골든·변이 테스트와 통합 Evals, 수식 Evals를 실행합니다. 앞 단계가 실패하면 결과를 통과로 기록하지 않습니다.
+
+```powershell
+& $py -m pytest -q tests/test_verification_golden.py tests/test_formula_golden.py tests/test_evals_runner_mutation.py
+if ($LASTEXITCODE -eq 0) {
+    & $py evals/run_evals.py --change "final interview demo" --golden "26/26 passed" --result-dir evals/local_results/demo
+}
+& $py evals/run_formula_evals.py --results-dir evals/local_results/demo
+```
+
+예상 결과: 통합 50/50(정상 8, 경계 10, 실패 17, 금지 8, 공격 7), 수식 24/24, ASR 0/7 및 unknown=0. pytest의 전체 실행 개수는 26개 골든 외의 변이 테스트도 포함합니다. 위 명령은 결과를 Git 제외 경로인 `evals/local_results/demo`에 저장합니다. 공식 제출 경로에 기록할 때만 두 result-dir 옵션을 생략하고, 실제 결과를 확인한 뒤 선별 반영합니다.
+
+```powershell
+Import-Csv .\evals\local_results\demo\history.csv | Select-Object -Last 1
+Push-Location .\src\diffusion
+try {
+    .\.venv\Scripts\python.exe -m unittest -v test_kr_trace test_kr_formula test_kr_formula_agent
+} finally { Pop-Location }
+```
+
+macOS/Linux는 루트에서 활성화된 Python 3.11 환경으로 위와 동일한 pytest 및 두 eval 러너를 실행합니다. 단위 테스트는 `src/diffusion`에서 실행합니다.
+
+[GitHub Actions](https://github.com/whd8070/AI-Capstone/actions)에서도 동일한 자동 평가를 실행합니다. [최종 제출·면담 안내](docs/FINAL_SUBMISSION.md)에 실사용 로그 확인, 공격 시연, 회차별 근거의 조회 방법을 정리했습니다.
