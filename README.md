@@ -16,12 +16,19 @@
 
 기본 결합식: `0.5*(0.5*mom + 0.5*pair) + 0.5*report` (MOM 25%, PAIR 25%, REPORT 50%). **수식은 투자 비중이 아니라 종목 순위 점수**를 생성하며, 목표 비중은 기존 위험 최적화 코드가 계산합니다. 한국 44종목, 20거래일 생성 경로, 20슬리브 구조를 사용합니다. 실거래·자동 주문 기능은 없습니다.
 
-| 웹 탭 | 기능 |
+| 웹 화면 | 기능 |
 |---|---|
+| **⓪ 제품 홈 (기본)** | 전략 보관함·버전 선택, 독립적인 전략 설계/연구/포트폴리오, 선택적 AI 설명 |
 | **① 기간 백테스트** | 선택 수식에 따른 NAV·Sharpe·MDD·변동성·종목 비중/순위 비교 |
 | **② 특정 매수일 포트폴리오** | 신규 1개 슬리브 목표 비중·순위·리포트 근거·시나리오, 로컬/AI 설명 |
 | **③ 리포트 신규 수집 (선택)** | PDF 수집, Claude/Codex 구조화·검증, 컨센서스 갱신 |
 | **④ 결합 수식 제안 (성향 조사)** | 4문항·추가 메모 → AI/규칙 수식 제안 → 진단·수정·확정 → ①·② 적용 |
+
+### 제품 홈 사용법
+
+사이드바에서 제품 홈과 기존 고급 분석 ①~④를 전환합니다. 제품 홈에서는 **전략 설계 → 검사 후 저장**, 보관함에서 **불러오기**, **포트폴리오(매수일)** 또는 **전략 연구(기간)** 중 필요한 작업만 실행합니다. 전략 수정은 새 버전으로 저장하고 복제는 새 전략으로 저장합니다. 전략 이름·수식·성향·메모·설명은 로컬 `src/diffusion/results/kr_report_dashboard/strategies/`에 저장되며 Git에 포함되지 않습니다. 기존 고급 분석 수식과 제품 홈 선택은 별도입니다.
+
+포트폴리오 수치를 먼저 계산하고 AI 설명은 별도 버튼으로 요청합니다. 날짜/전략/실행 설정이 달라지면 이전 수치를 현재 결과처럼 표시하지 않습니다. 연구는 기존 별도 프로세스를 사용합니다. 기존 모델/시나리오 캐시를 재사용하지만 데이터 최신성을 검증하지 않은 완성 결과 자동 재사용은 하지 않습니다. 신규 제품 홈 실제 브라우저 시연은 [제품 홈 검증표](docs/reviews/PRODUCT_HOME_TEST.md)에 별도로 기록합니다.
 
 ## 2. 설치·실행·업데이트
 
@@ -166,7 +173,7 @@ if ($LASTEXITCODE -eq 0) {
 Import-Csv .\evals\local_results\demo\history.csv | Select-Object -Last 1
 Push-Location .\src\diffusion
 try {
-    .\.venv\Scripts\python.exe -m unittest -v test_kr_trace test_kr_formula test_kr_formula_agent
+    .\.venv\Scripts\python.exe -m unittest -v test_kr_trace test_kr_formula test_kr_formula_agent test_kr_product
 } finally { Pop-Location }
 ```
 

@@ -14,13 +14,17 @@ import streamlit as st
 import kr_report_engine as eng
 from kr_formula_diag import DEFAULT_FORMULA
 
-st.set_page_config(page_title='MOM + PAIR + REPORT', page_icon='📈', layout='wide')
+st.set_page_config(page_title='개미구조대', page_icon='📈', layout='wide')
 PROJECT = Path(__file__).resolve().parent
 
-st.title('KR MOM + PAIR + REPORT')
-st.caption('로컬 전용 · 동결된 STABLE · 44종목 횡단면 순위 · BL/CVaR 최적화 · 20개 슬리브 · 다음 KRX 시가 체결')
+mode = st.sidebar.radio('화면', ['개미구조대 제품 홈', '고급 분석 (기존 ①~④)'], key='app_mode')
+if mode != '개미구조대 제품 홈':
+    st.title('KR MOM + PAIR + REPORT')
+    st.caption('로컬 전용 · 동결된 STABLE · 44종목 횡단면 순위 · BL/CVaR 최적화 · 20개 슬리브 · 다음 KRX 시가 체결')
 with st.sidebar:
-    st.subheader('신호 결합 수식')
+    st.subheader('신호 결합 수식 (고급 분석용)')
+    if mode == '개미구조대 제품 홈':
+        st.caption('제품 홈의 전략 선택과 고급 분석의 수식은 독립적으로 관리됩니다.')
     # 결합 방식은 수식 하나로만 정한다. 처음에는 기본 수식(기존 PAIR 0.5 · REPORT 0.5와 같은 결과).
     custom_formula = st.session_state.get('kr_formula')
     formula = custom_formula or DEFAULT_FORMULA
@@ -80,6 +84,12 @@ def display_agent(key):
             'codex': 'Codex CLI (로그인 확인됨)',
             'claude': 'Claude CLI (로그인 확인됨)'}[key]
 
+
+if mode == '개미구조대 제품 홈':
+    from kr_product_web import render
+    render(PROJECT, first.date(), last.date(), eng, jobs, connected_agents, display_agent,
+           threads=threads, fee=fee, fetch=fetch)
+    st.stop()
 
 bt, portfolio, refresh_tab, formula_tab = st.tabs(['기간 백테스트', '특정 매수일 포트폴리오', '리포트 신규 수집 (선택)',
                                                     '결합 수식 제안 (성향 조사)'])

@@ -10,6 +10,9 @@ on:
       - 'src/diffusion/kr_report_verification.py'
       - 'src/diffusion/kr_trace.py'
       - 'src/diffusion/kr_report_web.py'
+      - 'src/diffusion/kr_product.py'
+      - 'src/diffusion/kr_product_web.py'
+      - 'src/diffusion/test_kr_product.py'
       - 'src/diffusion/kr_report_jobs.py'
       - 'src/diffusion/kr_report_job.py'
       - 'src/diffusion/kr_report_engine.py'
@@ -73,6 +76,12 @@ jobs:
       - name: Formula safety and agent-loop regression tests
         working-directory: src/diffusion
         run: python -m unittest -v test_kr_formula test_kr_formula_agent
+
+      - name: Product home contracts (local store and independent actions)
+        working-directory: src/diffusion
+        run: |
+          python -m py_compile kr_product.py kr_product_web.py
+          python -m unittest -v test_kr_product
 
       - name: Formula-agent deterministic Evals (24 cases)
         run: python evals/run_formula_evals.py
