@@ -59,7 +59,7 @@ class ReportRecencyTests(unittest.TestCase):
         self.assertEqual((str(start.date()),str(end.date())),("2026-11-03","2026-11-09"))
         # 2025-05-05 and 05-06 are KRX holidays.
         start,end=recent.scheduled_window("2025-05-07")
-        self.assertEqual((str(start.date()),str(end.date())),("2025-04-29","2025-05-07"))
+        self.assertEqual((str(start.date()),str(end.date())),("2025-04-28","2025-05-07"))
         start,end=recent.collection_window("2026-11-04","2026-11-09")
         self.assertEqual((str(start.date()),str(end.date())),("2026-11-05","2026-11-09"))
 

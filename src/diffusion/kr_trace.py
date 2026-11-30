@@ -213,7 +213,7 @@ def _portfolio_comparison(row):
         rank_after=row.get("after_rank", row.get("rank_after")),
         before_weight=row.get("before_weight"),
         after_weight=row.get("after_weight"),
-        **({k:row[k] for k in ("report_source","report_date","report_nids") if k in row}),
+        **({k:row[k] for k in ("report_source","report_date","report_nids") if k in row} if "report_source" in row else {}),
         report_available=(row["report_date"] is not None if "report_date" in row
                           else row.get("report_available")),
     )
