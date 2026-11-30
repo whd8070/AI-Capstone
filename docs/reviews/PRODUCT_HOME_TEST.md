@@ -61,3 +61,5 @@
 | P27 | 갱신 후 같은 날짜 재계산·이전 백테스트 조회 | 계산에 사용한 버전 표시, 이전 결과 파일 보존 |
 
 자동 테스트: `test_kr_report_auto` (모의 수집기/CLI, 실제 로컬 스냅샷·잠금·Trace). `report_auto_check.output.check_id/job_id/report_snapshot_id` → `report_auto_refresh.input.check_id/job_id` → `portfolio_generate`/`backtest`의 `input.report_auto`, `output.report_snapshot`. 실제 로그인 및 외부 데이터 수집 성공으로 해석하지 않는다.
+
+1차 CI(46384061989)는 테스트에서 공유 subprocess.Popen을 모의 대체해 Trace의 git rev-parse까지 가로챈 6건 오류로 실패했다. 워커 시작 함수만 대역으로 교체하도록 테스트 경계를 수정하고 시작/종료 Trace 연결 검사도 추가했다. 기존 결과와 기대값은 변경하지 않았다.

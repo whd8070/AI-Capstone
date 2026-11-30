@@ -27,6 +27,12 @@ def run(project,folder,request):
                      "settings":cfg,"requested_snapshot":request["requested_snapshot"]},
                      model=cfg["backend"] if mode=="ai" else "none",
                      prompt_version=trace.version("kr_report_collection.py")) as tr:
+        # The terminal trace retains the full stage history. This separate start
+        # event remains available if the process exits before it can finalize.
+        with trace.Trace("report_auto_started",{"surface":"product","job_id":request["job_id"],
+                         "check_id":request["check_id"],"refresh_request_id":tr.record["request_id"]},
+                         model=cfg["backend"] if mode=="ai" else "none") as started:
+            started.finish("started",{"until":request["until"],"requested_mode":mode})
         error=None
         try:
             with snapshots.lock(snapshots.root(project)/"collection.lock"):

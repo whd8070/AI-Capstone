@@ -195,4 +195,4 @@ macOS/Linux는 루트에서 활성화된 Python 3.11 환경으로 위와 동일�
 
 계산은 요청 시점의 컨센서스와 리포트 근거를 SHA-256 스냅샷으로 함께 고정합니다. 검증 완료 후에만 새 스냅샷 포인터를 교체합니다. 갱신 실패/부분 수집 시 기존 검증 데이터 유지; 새 데이터로 다시 계산해야 새 결과가 반영됩니다. 과거 계산 결과와 로컬 스냅샷은 보존합니다. 기존 REPORT 유효성·시점 필터를 그대로 적용하며, 데이터 부족 시 사용자 모르게 수식을 대체하지 않습니다.
 
-`logs/trace.jsonl`: `report_auto_settings`(허용·한도), `report_auto_check`(생략/예약 이유, 계산 데이터 버전, check_id/job_id), `report_auto_refresh`(연결 상태·실행 모드, 단계, 다운로드/구조화 수, 갱신 전후 버전, 실패 및 이전 버전 보존). `portfolio_generate`와 `backtest`의 `input.report_auto`로 확인 요청을 연결하고 `output.report_snapshot`에서 계산에 사용한 버전을 확인합니다. 워커 로그는 실행 완료 시 기록되며 비정상 프로세스 종료 시 완료 로그가 없을 수 있어 홈에서 이를 구분 표시합니다. 실제 네이버·CLI 자동 갱신은 별도 E2E 검증이 필요합니다.
+`logs/trace.jsonl`: `report_auto_settings`(허용·한도), `report_auto_check`(생략/예약 이유, 계산 데이터 버전, check_id/job_id), `report_auto_started`(워커 시작 및 최종 요청 ID), `report_auto_refresh`(연결 상태·실행 모드, 단계, 다운로드/구조화 수, 갱신 전후 버전, 실패 및 이전 버전 보존). `portfolio_generate`와 `backtest`의 `input.report_auto`로 확인 요청을 연결하고 `output.report_snapshot`에서 계산에 사용한 버전을 확인합니다. 워커 로그는 실행 완료 시 기록되며 비정상 프로세스 종료 시 완료 로그가 없을 수 있어 홈에서 이를 구분 표시합니다. 실제 네이버·CLI 자동 갱신은 별도 E2E 검증이 필요합니다.

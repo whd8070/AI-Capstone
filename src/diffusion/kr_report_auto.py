@@ -100,6 +100,13 @@ def decision(cfg,formula,until,original_end,prior,*,fetch=True,smoke=False,now=N
     return "needed"
 
 
+def spawn(project,folder):
+    flags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=="nt" else 0
+    return subprocess.Popen([sys.executable,str(Path(project)/"kr_report_auto_worker.py"),"--job-dir",str(folder)],
+          cwd=str(project),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+          creationflags=flags,start_new_session=os.name!="nt")
+
+
 def prepare(project,strategy,date,trigger,*,fetch=True,smoke=False):
     """Pin the calculation snapshot BEFORE queueing refresh; return without waiting."""
     import pandas as pd
@@ -136,10 +143,7 @@ def prepare(project,strategy,date,trigger,*,fetch=True,smoke=False):
                 eng.write_json(folder/"request.json",request)
                 eng.write_json(root(project)/"latest.json",{"job_id":uid})
                 try:
-                    flags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=="nt" else 0
-                    proc=subprocess.Popen([sys.executable,str(Path(project)/"kr_report_auto_worker.py"),"--job-dir",str(folder)],
-                          cwd=str(project),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                          creationflags=flags,start_new_session=os.name!="nt")
+                    proc=spawn(project,folder)
                     (folder/"pid").write_text(str(proc.pid),encoding="ascii")
                 except OSError:
                     eng.write_json(folder/"status.json",{"status":"failed","reason":"launch_failed"})

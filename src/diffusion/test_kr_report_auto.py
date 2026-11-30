@@ -76,7 +76,7 @@ class ReportAutoTests(unittest.TestCase):
         self.assertEqual(snap.current(self.project)["version"],newer["version"])
 
     def test_disabled_request_still_traces_snapshot_without_launch(self):
-        with patch.object(auto.subprocess,"Popen") as pop:
+        with patch.object(auto,"spawn") as pop:
             context=auto.prepare(self.project,self.strategy,dt.date(2026,11,10),"portfolio")
         pop.assert_not_called()
         self.assertEqual(context["reason"],"disabled")
@@ -87,7 +87,7 @@ class ReportAutoTests(unittest.TestCase):
 
     def test_prepare_once_and_pins_version(self):
         auto.save_config(self.project,self.cfg)
-        with patch.object(auto.subprocess,"Popen",return_value=Mock(pid=123)) as pop:
+        with patch.object(auto,"spawn",return_value=Mock(pid=123)) as pop:
             first=auto.prepare(self.project,self.strategy,dt.date(2026,11,10),"portfolio")
             second=auto.prepare(self.project,self.strategy,dt.date(2026,11,11),"backtest")
         pop.assert_called_once()
@@ -99,7 +99,7 @@ class ReportAutoTests(unittest.TestCase):
 
     def make_request(self):
         auto.save_config(self.project,self.cfg)
-        with patch.object(auto.subprocess,"Popen",return_value=Mock(pid=123)):
+        with patch.object(auto,"spawn",return_value=Mock(pid=123)):
             context=auto.prepare(self.project,self.strategy,dt.date(2026,11,10),"portfolio")
         folder=auto.root(self.project)/"jobs"/context["job_id"]
         return folder,json.loads((folder/"request.json").read_text(encoding="utf-8"))
@@ -117,6 +117,8 @@ class ReportAutoTests(unittest.TestCase):
         row=self.records_logged()[-1]
         self.assertEqual(row["action"],"report_auto_refresh")
         self.assertEqual(row["input"]["check_id"],req["check_id"])
+        started=next(x for x in self.records_logged() if x["action"]=="report_auto_started")
+        self.assertEqual(started["input"]["refresh_request_id"],row["request_id"])
         self.assertEqual(row["output"]["pending_after"],2)
 
     def test_worker_failure_retains_previous(self):
