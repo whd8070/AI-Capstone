@@ -108,7 +108,7 @@ def compact_agent_facts(facts: dict) -> dict:
         "stock_code", "company", "rank_before", "rank_after",
         "weight_before_pct", "weight_after_pct", "weight_change_pp",
         "base_rank_score", "report_rank_score", "final_rank_score",
-        "report_available", "report_date", "report_upside_pct",
+        "report_available", "report_date", "report_upside_pct", "report_source", "report_nids",
         "passed_peers_count", "passed_by_peers_count",
     )
     for h in held:
@@ -158,6 +158,8 @@ def compact_agent_facts(facts: dict) -> dict:
     }
     if facts.get("allocation_policy"):
         compact["allocation_policy"] = facts["allocation_policy"]
+    if facts.get("report_policy"):
+        compact["report_policy"] = facts["report_policy"]
     # The actual expression overrides the old scalar blend. Those legacy
     # parameters describe the comparison path, not the final score.
     formula = facts.get("formula")

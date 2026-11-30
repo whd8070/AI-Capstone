@@ -196,3 +196,11 @@ macOS/Linux는 루트에서 활성화된 Python 3.11 환경으로 위와 동일�
 계산은 요청 시점의 컨센서스와 리포트 근거를 SHA-256 스냅샷으로 함께 고정합니다. 검증 완료 후에만 새 스냅샷 포인터를 교체합니다. 갱신 실패/부분 수집 시 기존 검증 데이터 유지; 새 데이터로 다시 계산해야 새 결과가 반영됩니다. 과거 계산 결과와 로컬 스냅샷은 보존합니다. 기존 REPORT 유효성·시점 필터를 그대로 적용하며, 데이터 부족 시 사용자 모르게 수식을 대체하지 않습니다.
 
 `logs/trace.jsonl`: `report_auto_settings`(허용·한도), `report_auto_check`(생략/예약 이유, 계산 데이터 버전, check_id/job_id), `report_auto_started`(워커 시작 및 최종 요청 ID), `report_auto_refresh`(연결 상태·실행 모드, 단계, 다운로드/구조화 수, 갱신 전후 버전, 실패 및 이전 버전 보존). `portfolio_generate`와 `backtest`의 `input.report_auto`로 확인 요청을 연결하고 `output.report_snapshot`에서 계산에 사용한 버전을 확인합니다. 워커 로그는 실행 완료 시 기록되며 비정상 프로세스 종료 시 완료 로그가 없을 수 있어 홈에서 이를 구분 표시합니다. 실제 네이버·CLI 자동 갱신은 별도 E2E 검증이 필요합니다.
+
+### 최근 리포트 우선 적용 정책 (latest_5_krx_sessions_v1)
+
+자동/수동 수집은 요청 기준일까지의 최근 5개 KRX 거래일로 범위를 제한합니다(거래소 일정 XKRX, 기존 기본 데이터 종료일 이후만 신규 다운로드). 매수일 계산에서는 실제 시세 패널의 직전 5거래일 첫날부터 의사결정일까지 공개된 유효 목표가를 종목별로 확인합니다. 최신 유효 목표가 날짜에 여러 증권사가 있으면 증권사별 마지막 유효 리포트의 목표가 중앙값을 사용합니다. 해당 기간 자료가 없으면 기존 90일 컨센서스와 중립 결측 처리를 그대로 적용합니다. 매수일 및 미래 리포트는 제외합니다. 5거래일은 날짜 범위이므로 그 사이 비거래일 공개 자료도 포함합니다. 수집은 배경 작업이며 이전 스냅샷으로 먼저 계산합니다. 전체 과거 누락 구간을 자동으로 소급 수집하지 않습니다. 정책 버전별 결과 경로를 분리하며, 기존 백테스트와 새 정책의 수익률은 직접 동일 조건으로 간주하지 않습니다.
+
+Trace `report_auto_refresh.output.collection_window`에 수집 범위, `portfolio_generate.output.report_policy`와 각 comparison의 `report_source`, `report_date`, `report_nids`에 선택 근거를 기록합니다. `backtest.output.report_policy`는 일별 및 전체 종목-일자별 출처 건수를 기록합니다. `report_source`는 `recent_5_sessions`, `legacy_90d`, `neutral_missing` 중 하나입니다. XKRX 일정은 수집 계획에 사용되며 실제 신호의 거래일은 관측 시세로 결정합니다.
+
+기존 설치 환경은 `python -m pip install "exchange-calendars>=4.5,<5"`를 웹 실행 venv에서 한 번 실행해야 합니다.

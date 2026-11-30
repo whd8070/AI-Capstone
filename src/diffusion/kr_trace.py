@@ -195,6 +195,7 @@ def portfolio(r):
         agent_used=model_id(r.get("agent_used")), agent_warning=text(r.get("agent_warning")),
         explanation=text(r.get("explanation")), verification=verification(r.get("verification")),
         stage_seconds=r.get("stage_seconds"),
+        **({"report_policy":r["report_policy"]} if r.get("report_policy") else {}),
         **({"report_snapshot": r["report_snapshot"]} if r.get("report_snapshot") else {}),
         **({"allocation_policy": r["allocation_policy"]} if r.get("allocation_policy") else {}),
         comparison=[_portfolio_comparison(row) for row in r.get("comparison", [])])
@@ -212,6 +213,7 @@ def _portfolio_comparison(row):
         rank_after=row.get("after_rank", row.get("rank_after")),
         before_weight=row.get("before_weight"),
         after_weight=row.get("after_weight"),
+        **({k:row[k] for k in ("report_source","report_date","report_nids") if k in row}),
         report_available=(row["report_date"] is not None if "report_date" in row
                           else row.get("report_available")),
     )
@@ -228,4 +230,6 @@ def metrics(r):
             for side in ("before","after")}
     if r.get("report_snapshot"):
         result["report_snapshot"]=r["report_snapshot"]
+    if r.get("report_policy"):
+        result["report_policy"]=r["report_policy"]
     return result

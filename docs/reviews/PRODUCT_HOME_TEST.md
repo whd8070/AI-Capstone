@@ -63,3 +63,13 @@
 자동 테스트: `test_kr_report_auto` (모의 수집기/CLI, 실제 로컬 스냅샷·잠금·Trace). `report_auto_check.output.check_id/job_id/report_snapshot_id` → `report_auto_refresh.input.check_id/job_id` → `portfolio_generate`/`backtest`의 `input.report_auto`, `output.report_snapshot`. 실제 로그인 및 외부 데이터 수집 성공으로 해석하지 않는다.
 
 1차 CI(46384061989)는 테스트에서 공유 subprocess.Popen을 모의 대체해 Trace의 git rev-parse까지 가로챈 6건 오류로 실패했다. 워커 시작 함수만 대역으로 교체하도록 테스트 경계를 수정하고 시작/종료 Trace 연결 검사도 추가했다. 기존 결과와 기대값은 변경하지 않았다.
+
+## 최근 리포트 우선 정책 AC-13f (실측 미수행)
+
+| ID | 확인 | 기대 결과 |
+|---|---|---|
+| P28 | 주말·공휴일 포함 5거래일 수집 계획 | 정확한 XKRX 계획 범위와 실제 신호 날짜 기록 |
+| P29 | 최신 목표가 존재/누락/무효, 동일 일자 여러 증권사 | 최신 유효 날짜 우선, 기존 90일/중립 fallback, 매수일 이후 제외 |
+| P30 | 포트폴리오·백테스트·AI 설명 | 선택 NID와 출처 일치, 정책 버전/스냅샷별 결과 분리 |
+
+자동 검사 `test_kr_report_recency`는 실제 리포트 선택과 모의 목표가, XKRX 일정, 결과 경로, Trace를 확인한다. 전체 시장·CLI 실측이 아니다.

@@ -77,7 +77,8 @@ def active_jobs(project):
 
 def submit(project, request, *, trace_envelope=None):
     project=Path(project).resolve()
-    request={'mode':'backtest','project':str(project),**request,
+    from kr_report_recency import POLICY
+    request={'mode':'backtest','project':str(project),**request,'report_policy':POLICY,
              'K':engine.FIXED_K,'seed':engine.FIXED_SEED}
     signature=hashlib.sha256(json.dumps(request,sort_keys=True).encode()).hexdigest()[:16]
     root=jobs_root(project)

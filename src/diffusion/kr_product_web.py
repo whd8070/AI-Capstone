@@ -274,6 +274,9 @@ def _portfolio(project, active, default_day, settings, eng, jobs, connected_agen
             meta=result["report_snapshot"]
             st.caption(f"계산에 사용한 리포트 데이터: {meta['latest_report_date']} · 버전 {meta['version'][:12]}")
             _snapshot_notice(project,meta["version"])
+        if result.get("report_policy"):
+            policy=result["report_policy"]; counts=policy["counts"]
+            st.caption(f"최근 리포트 확인 기간 {policy['window_start']} ~ {policy['window_end']} · 최근 목표가 {counts['recent_5_sessions']}개 · 기존 컨센서스 {counts['legacy_90d']}개 · 중립 {counts['neutral_missing']}개")
         holdings = eng.display_portfolio_rows(result["comparison"], held_only=True)
         c1,c2,c3 = st.columns(3)
         c1.metric("편입 종목", len(holdings))
@@ -714,7 +717,7 @@ def data_settings(project,active,last,eng,connected_agents,display_agent,get_llm
             report_auto.save_config(project,dict(mode=mode,backend=backend,limit=int(limit),max_tokens=int(tokens),max_cost=float(cost)))
             st.success("설정 저장 완료")
     data_status(project)
-    st.caption("REPORT를 사용하는 계산을 요청했을 때만 새 범위를 확인합니다. 현재 계산은 완료된 데이터 버전으로 진행하며 새 리포트 처리 때문에 기다리지 않습니다.")
+    st.caption("REPORT 계산 요청 시 직전 5개 KRX 거래일 범위를 확인합니다. 최근 유효 목표가가 없으면 기존 90일 컨센서스를 사용합니다. 현재 계산은 완료된 데이터 버전으로 진행하며 새 리포트 처리 때문에 기다리지 않습니다.")
     if st.checkbox("수동 리포트 수집 및 문제 해결",key="product_show_manual_reports"):
         if last is None:
             st.info("기본 리포트 데이터가 필요합니다.")

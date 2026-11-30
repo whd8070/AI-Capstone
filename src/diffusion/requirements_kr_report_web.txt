@@ -8,6 +8,7 @@ yfinance
 pandas_datareader
 streamlit>=1.39,<2
 psutil>=5.9
+exchange-calendars>=4.5,<5
 # 웹에서 '신규 리포트 수집'을 선택할 때 사용
 requests
 pymupdf

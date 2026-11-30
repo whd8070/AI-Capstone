@@ -116,8 +116,8 @@ def collection_plan(project, until):
     latest = pd.to_datetime(source.date, errors='coerce').dropna().max()
     if pd.isna(latest):
         raise ValueError('기본 컨센서스 날짜를 확인할 수 없습니다.')
-    end = pd.Timestamp(until).normalize()
-    begin = max(latest + pd.Timedelta(days=1), end - pd.Timedelta(days=engine.WINDOW_DAYS))
+    from kr_report_recency import collection_window, POLICY
+    begin,end = collection_window(latest,until)
     from kr_pair_bootstrap import TRAINED_TICKERS
     allowed = set(TRAINED_TICKERS)
     manifest = engine.repository_root(project)/'agents'/'collection'/'data'/'manifest.csv'
@@ -138,7 +138,7 @@ def collection_plan(project, until):
                     except (ValueError, KeyError):
                         continue
     unique = {str(x['nid']): x for x in known if x.get('nid')}
-    return {'start': str(begin.date()), 'end': str(end.date()),
+    return {'start': str(begin.date()), 'end': str(end.date()), 'policy': POLICY,
             'can_fetch': bool(begin <= end),
             'already_downloaded': len(unique),
             'already_extracted': sum(nid in done for nid in unique),

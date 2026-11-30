@@ -82,7 +82,7 @@ def run(project,folder,request):
                 retained=True
             except (OSError,ValueError,KeyError):
                 pass
-        output=dict(status=status,reason=reason,actual_mode=mode,snapshot_before=before,snapshot_after=after,
+        output=dict(status=status,reason=reason,actual_mode=mode,collection_window={k:(plan_before or {}).get(k) for k in ("start","end","policy")},snapshot_before=before,snapshot_after=after,
                     snapshot_changed=changed,previous_snapshot_retained=retained,
                     pending_before=(plan_before or {}).get("pending_extraction"),
                     pending_after=(plan_after or {}).get("pending_extraction"),

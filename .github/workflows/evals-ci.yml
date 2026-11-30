@@ -14,6 +14,9 @@ on:
       - 'src/diffusion/kr_product_web.py'
       - 'src/diffusion/kr_product_collection_web.py'
       - 'src/diffusion/kr_report_auto.py'
+      - 'src/diffusion/kr_report_recency.py'
+      - 'src/diffusion/test_kr_report_recency.py'
+      - 'src/diffusion/requirements_kr_report_web.txt'
       - 'src/diffusion/kr_report_auto_worker.py'
       - 'src/diffusion/kr_report_snapshot.py'
       - 'src/diffusion/test_kr_report_auto.py'
@@ -69,7 +72,7 @@ jobs:
       - name: Install evaluation dependencies
         run: |
           python -m pip install -r evals/requirements-evals.txt
-          python -m pip install numpy pandas 'streamlit>=1.39,<2'
+          python -m pip install numpy pandas 'streamlit>=1.39,<2' 'exchange-calendars>=4.5,<5'
 
       - name: Validate canonical SPEC and ontology
         run: |
@@ -91,7 +94,7 @@ jobs:
         working-directory: src/diffusion
         run: |
           python -m py_compile kr_product.py kr_product_web.py kr_product_collection_web.py kr_allocation_policy.py kr_product_progress.py
-          python -m unittest -v test_kr_product test_kr_product_ui test_kr_allocation_policy test_kr_report_auto
+          python -m unittest -v test_kr_product test_kr_product_ui test_kr_allocation_policy test_kr_report_auto test_kr_report_recency
 
       - name: Formula-agent deterministic Evals (24 cases)
         run: python evals/run_formula_evals.py

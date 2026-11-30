@@ -130,6 +130,12 @@ def prepare(project,strategy,date,trigger,*,fetch=True,smoke=False):
                 original_end=str(pd.to_datetime(original.date,errors="raise").max().date())
                 prior=latest(project)
                 reason=decision(cfg,strategy["formula"],until,original_end,prior,fetch=fetch,smoke=smoke)
+                if reason=="needed":
+                    from kr_report_recency import collection_window, POLICY
+                    start,end=collection_window(original_end,until)
+                    out["collection_window"]={"start":str(start.date()),"end":str(end.date()),"policy":POLICY}
+                    if start>end:
+                        reason="base_covers_request"
                 if reason!="needed":
                     out.update(reason=reason,job_id=prior.get("job_id") if reason=="already_running" else None)
                     tr.finish("skipped",{**out,"original_end":original_end})
@@ -139,7 +145,7 @@ def prepare(project,strategy,date,trigger,*,fetch=True,smoke=False):
                 folder.mkdir(parents=True)
                 request=dict(job_id=uid,check_id=out["check_id"],until=until,config=cfg,
                              started=time.time(),strategy_id=strategy["id"],strategy_version=strategy["version"],
-                             trigger=trigger,requested_snapshot=meta)
+                             trigger=trigger,requested_snapshot=meta,collection_window=out["collection_window"])
                 eng.write_json(folder/"request.json",request)
                 eng.write_json(root(project)/"latest.json",{"job_id":uid})
                 try:
