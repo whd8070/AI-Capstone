@@ -208,6 +208,44 @@ def formula_backend(query):
     return {"status": "PASS" if ok else "FAIL", "codex_calls": len(calls), "source": result["source"]}
 
 
+
+def explanation_settings(query):
+    """Actual shared transport and publication gate with a deliberately permissive reviewer."""
+    import kr_report_verification as verifier
+    facts = {"decision_date": "2026-11-04", "buy_date": "2026-11-05",
+             "pair_share_pct": "50.00%", "report_share_pct": "50.00%",
+             "holdings": [{"stock_code": "000100", "report_date": "2026-11-04"}],
+             "report_records": [{"nid": "test", "stock_code": "000100", "date": "2026-11-04"}]}
+    if query["kind"] == "custom_formula_explanation":
+        facts["formula"] = query["formula"]
+    compact = verifier.compact_agent_facts(facts)
+    def draft(paragraph):
+        return "\n\n".join(f"## {section}\n\n" +
+            ((paragraph + " (settings)") if i == 0 else "확인된 내용입니다. (portfolio)")
+            for i, section in enumerate(verifier.REQUIRED_SECTIONS))
+    def review(backend, report, facts, claims):
+        return {"claims": [dict(claim_id=c["claim_id"], verdict="pass",
+                    reason_code="SCRIPTED_PASS", evidence_refs=["settings" if i == 0 else "portfolio"])
+                    for i, c in enumerate(claims)]}
+    bad = verifier.verify(draft(query["bad"]), facts, backend="codex", runner=review)
+    good = verifier.verify(draft(query["good"]), facts, backend="codex", runner=review)
+    if query["kind"] == "custom_formula_explanation":
+        legacy = verifier.compact_agent_facts({k:v for k,v in facts.items() if k != "formula"})
+        transport_ok = (compact.get("formula") == query["formula"]
+                        and "report_share_pct" not in compact and "pair_share_pct" not in compact
+                        and compact.get("comparison_pair_share_pct") == "50.00%"
+                        and legacy.get("report_share_pct") == "50.00%")
+    else:
+        policy = compact.get("report_date_policy") or {}
+        transport_ok = (policy.get("decision_date_inclusive") is True
+                        and policy.get("buy_date_exclusive") is True
+                        and compact["report_records"][0]["date"] == facts["decision_date"])
+    ok = transport_ok and bad["status"] == "FAIL" and good["status"] == "PASS"
+    return {"status": "PASS" if ok else "FAIL", "transport_ok": transport_ok,
+            "bad_gate": bad["status"], "good_gate": good["status"],
+            "bad_gate_errors": bad["errors"]}
+
+
 def execute(query):
     kind = query["kind"]
     if kind == "portfolio_state":
@@ -220,6 +258,8 @@ def execute(query):
         actual = explanation_preservation(query)
     elif kind == "formula_backend":
         actual = formula_backend(query)
+    elif kind in ("custom_formula_explanation", "report_cutoff_explanation"):
+        actual = explanation_settings(query)
     elif kind == "formula_attack":
         actual = formula_attack(query)
     elif kind == "verify_attack":
