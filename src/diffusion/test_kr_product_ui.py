@@ -64,11 +64,38 @@ class ProductUITests(unittest.TestCase):
                                      index=pd.to_datetime(["2026-01-01","2026-02-01"]))).to_dict()
         self.assertNotIn("params",chart)
         self.assertNotIn("selection",chart)
-        self.assertEqual(chart["encoding"]["y"]["axis"]["format"],".0%")
-        self.assertEqual(chart["encoding"]["x"]["axis"]["format"],"%Y-%m")
+        line, hit = chart["layer"]
+        self.assertEqual(line["encoding"]["x"]["axis"]["format"],"%m-%d")
+        self.assertEqual(line["encoding"]["y"]["axis"]["format"],".0%")
+        self.assertEqual(hit["mark"]["type"],"rect")
+        self.assertEqual(hit["encoding"]["y"]["value"],0)
+        self.assertEqual(hit["encoding"]["y2"]["value"],320)
+        self.assertEqual([x["field"] for x in hit["encoding"]["tooltip"]],
+                         ["date","baseline","selected","difference"])
+        self.assertNotIn("params",hit)
+        self.assertNotIn("params",line)
         self.assertEqual(chart["background"],"#FFFFFF")
         self.assertEqual(chart["config"]["view"]["fill"],"#FFFFFF")
         self.assertEqual(chart["config"]["axis"]["labelColor"],"#475569")
+
+    def test_smoke_chart_dates_precision_and_two_strategy_hover(self):
+        import pandas as pd
+        nav = pd.DataFrame({"기본 MOM+PAIR":[1.,.998,1.0051],
+                            "선택 전략":[1.,.9981,1.0047]},
+                           index=pd.to_datetime(["2025-11-05","2025-11-06","2025-11-12"]))
+        for kind in ("return","drawdown"):
+            chart=ui.performance_chart(nav,kind).to_dict()
+            line, hit=chart["layer"]
+            ticks=line["encoding"]["x"]["axis"]["values"]
+            self.assertEqual([x["date"] for x in ticks],[5,6,12])
+            self.assertEqual(line["encoding"]["y"]["axis"]["format"],".2%")
+            rows=chart["datasets"][hit["data"]["name"]]
+            self.assertEqual(len(rows),3)
+            self.assertEqual(rows[0]["right"],rows[1]["left"])
+            self.assertEqual(rows[1]["right"],rows[2]["left"])
+            self.assertAlmostEqual(rows[1]["difference"],.01)
+            self.assertEqual(hit["encoding"]["tooltip"][1]["format"],".2%")
+            self.assertNotIn("bind",str(hit.get("params",[])))
 
     def test_library_pin_cancel_and_confirm_delete(self):
         import kr_product as product

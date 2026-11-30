@@ -393,21 +393,60 @@ def _research(project, active, first, last, settings, jobs):
 
 
 def performance_chart(nav, kind="return"):
-    """Fixed axes: no bind=scales, wheel zoom or drag/pan. Hover tooltip only."""
+    """Fixed axes and full-height date hit areas: no zoom/pan or line-only hover."""
+    import math
     frame = nav.copy().sort_index()
     values = frame - 1 if kind == "return" else frame / frame.cummax() - 1
     values.index.name = "date"
-    long = values.reset_index().melt(id_vars="date", var_name="strategy", value_name="value")
+    dates = values.index
     title = "누적 수익률" if kind == "return" else "고점 대비 하락률"
-    return (alt.Chart(long).mark_line(strokeWidth=2.4, clip=True)
-            .encode(x=alt.X("date:T", title=None, axis=alt.Axis(format="%Y-%m", tickCount=6, labelAngle=0, grid=False)),
-                    y=alt.Y("value:Q", title=title, axis=alt.Axis(format=".0%"), scale=alt.Scale(zero=True)),
-                    color=alt.Color("strategy:N", title=None,
-                        scale=alt.Scale(domain=["기본 MOM+PAIR","선택 전략"], range=["#64748b","#2563eb"]),
-                        legend=alt.Legend(orient="top", direction="horizontal")),
-                    tooltip=[alt.Tooltip("date:T", title="날짜", format="%Y-%m-%d"),
-                             alt.Tooltip("strategy:N", title="전략"),alt.Tooltip("value:Q", title=title, format=".2%")])
-            .properties(height=320, background="#FFFFFF")
+    height = 320
+
+    # Ticks at observed dates only. Short smoke tests must show individual days,
+    # not repeated month labels; tiny returns must not all round to 0%.
+    n = len(dates)
+    ticks = [dates[round(i*(n-1)/max(1,min(n,7)-1))] for i in range(min(n,7))]
+    span_days = (dates[-1] - dates[0]).days
+    date_format = "%m-%d" if span_days <= 90 and dates[0].year == dates[-1].year else "%Y-%m-%d" if span_days <= 365 else "%Y-%m"
+    if len({x.strftime(date_format) for x in ticks}) != len(ticks):
+        date_format = "%Y-%m-%d"
+    finite = values.stack().dropna()
+    spread = max(0., float(finite.max())) - min(0., float(finite.min())) if len(finite) else 0.
+    decimals = min(8, max(2 if spread < .05 else 0, math.ceil(-math.log10(spread*100/5)))) if spread > 0 else 2
+    pct_format = f".{decimals}%"
+
+    # Each actual trading date owns a horizontal interval bounded by adjacent
+    # midpoints. A nearly transparent rect covers the entire chart height,
+    # so hovering far above or below either line still shows BOTH observations.
+    half_day = pd.Timedelta(hours=12)
+    left = [dates[0]-(dates[1]-dates[0])/2 if n>1 else dates[0]-half_day]
+    left += [dates[i-1]+(dates[i]-dates[i-1])/2 for i in range(1,n)]
+    right = left[1:]+[dates[-1]+(dates[-1]-dates[-2])/2 if n>1 else dates[-1]+half_day]
+    wide = values.reset_index().rename(columns={"기본 MOM+PAIR":"baseline","선택 전략":"selected"})
+    wide["left"] = left
+    wide["right"] = right
+    wide["difference"] = 100*(wide["selected"]-wide["baseline"])
+    def temporal(x):
+        return alt.DateTime(year=x.year,month=x.month,date=x.day,hours=x.hour,minutes=x.minute,seconds=x.second)
+    domain = [temporal(left[0]),temporal(right[-1])]
+    axis = alt.Axis(format=date_format, values=[temporal(x) for x in ticks],
+                    labelAngle=0, grid=False, labelOverlap="greedy")
+    xscale = alt.Scale(domain=domain, nice=False)
+    long = values.reset_index().melt(id_vars="date", var_name="strategy", value_name="value")
+    lines = (alt.Chart(long).mark_line(strokeWidth=2.4, clip=True)
+             .encode(x=alt.X("date:T", title=None, axis=axis, scale=xscale),
+                     y=alt.Y("value:Q", title=title, axis=alt.Axis(format=pct_format,tickCount=5), scale=alt.Scale(zero=True)),
+                     color=alt.Color("strategy:N", title=None,
+                         scale=alt.Scale(domain=["기본 MOM+PAIR","선택 전략"], range=["#64748b","#2563eb"]),
+                         legend=alt.Legend(orient="top", direction="horizontal"))))
+    hit = (alt.Chart(wide).mark_rect(color="#2563eb", opacity=.002, clip=True)
+           .encode(x=alt.X("left:T", title=None, axis=axis, scale=xscale),
+                   x2=alt.X2("right:T"), y=alt.value(0), y2=alt.value(height),
+                   tooltip=[alt.Tooltip("date:T", title="날짜", format="%Y-%m-%d"),
+                            alt.Tooltip("baseline:Q", title="기본 MOM+PAIR", format=f".{max(2,decimals)}%"),
+                            alt.Tooltip("selected:Q", title="선택 전략", format=f".{max(2,decimals)}%"),
+                            alt.Tooltip("difference:Q", title="전략 차이 (%p)", format="+.2f")]))
+    return (alt.layer(lines, hit).properties(height=height, background="#FFFFFF")
             .configure_view(fill="#FFFFFF", stroke=None)
             .configure_axis(labelColor="#475569", titleColor="#334155", domainColor="#CBD5E1",
                             tickColor="#CBD5E1", gridColor="#E2E8F0", labelFontSize=12, titleFontSize=12)
@@ -459,7 +498,7 @@ def _job_view(folder, jobs, request_id=None, historical=False):
                              pd.read_csv(path/"nav_after.csv",index_col=0,parse_dates=True)["nav"].rename("선택 전략")],axis=1)
             graph = st.radio("그래프", ["누적 수익률","고점 대비 하락률"], horizontal=True, key=prefix+"_chart")
             st.altair_chart(performance_chart(nav,"return" if graph=="누적 수익률" else "drawdown"), use_container_width=True, theme=None)
-            st.caption("마우스를 올리면 날짜별 수치를 확인할 수 있습니다. 스크롤로 확대되지 않습니다.")
+            st.caption("그래프 안에서 마우스를 움직이면 가까운 거래일의 두 전략 수치와 차이를 함께 확인할 수 있습니다. 휠 확대는 사용하지 않습니다.")
             rows=[]
             for label,field in fields+[("연환산 수익률","annualized_return"),("연환산 변동성","annual_volatility"),("총 거래비용","total_fees")]:
                 def fmt(x):
