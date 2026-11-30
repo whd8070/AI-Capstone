@@ -169,6 +169,14 @@ def compact_agent_facts(facts: dict) -> dict:
             "describes the comparison baseline only. Neither is an allocation weight. "
             "Do not infer fixed aggregate signal percentages from a nonlinear expression."
         )
+    if facts.get("decision_date") and facts.get("buy_date"):
+        # Mirrors report_view / compact_records: date-level selection,
+        # not a claim about an intraday publication timestamp.
+        compact["report_date_policy"] = {
+            "decision_date_inclusive": True,
+            "buy_date_exclusive": True,
+            "rule": "report_date <= decision_date AND report_date < buy_date",
+        }
     return compact
 
 
@@ -195,6 +203,22 @@ def formula_conflict_errors(claims, facts):
             if _LEGACY_BLEND_CLAIM.search(c["text"])]
 
 
+_DECISION_DAY_EXCLUSION = re.compile(
+    r"(?:의사\s*)?결정일(?:(?!당일|매수일|사용\s*가능|포함)[^.!?\n]){0,32}당일"
+    r"(?:(?!매수일|사용\s*가능|포함)[^.!?\n]){0,90}"
+    r"(?:사용하지\s*않|반영하지\s*않|(?:사용|반영)\s*(?:금지|불가)|제외(?:합니|됩니|한다|된다|해야|하는))"
+    r"|(?:의사\s*)?결정일\s*(?:전날|직전일)까지(?:의)?\s*(?:발행된\s*)?리포트만"
+)
+
+
+def report_cutoff_conflict_errors(claims, facts):
+    """Catch explicit decision-day exclusions that contradict the date contract."""
+    if not (facts.get("decision_date") and facts.get("buy_date")):
+        return []
+    return ["REPORT_CUTOFF_CONFLICT:" + c["claim_id"] for c in claims
+            if _DECISION_DAY_EXCLUSION.search(c["text"])]
+
+
 def model_verdicts(backend: str, markdown: str, facts: dict, claims: list[dict]) -> dict:
     """Run a separate read-only LLM review. Input is data, never execution instructions."""
     from kr_report_collection import load_codex_backend
@@ -209,6 +233,8 @@ def model_verdicts(backend: str, markdown: str, facts: dict, claims: list[dict])
         "각 claim_id의 문단 안에 포함된 모든 사실과 인과 주장을 빠짐없이 검토하라. "
         "score_mode가 expression이면 formula가 실제 순위 수식이다. comparison_pair_share_pct는 비교 기준 전용이며 최종 수식의 결합비가 아니다. "
         "비선형 수식을 고정 비율 결합으로 단정하거나 수식 계수를 투자 비중으로 설명하면 reject 하라. "
+        "report_date_policy의 의사결정일 포함 및 매수일 제외를 준수하라. 결정일 당일 리포트가 금지됐다고 설명하면 reject 하라. "
+        "일 단위 날짜만 제공되므로 실제 장중 발표 시각을 추정하지 마라. "
         "자료에 없는 기업 사실, 잘못된 날짜/수치/단위/종목/비중/출처, 리포트의 장기 목표가를 "
         "20거래일 실현 예측으로 서술한 문장, 공동 최적화의 단일 인과라고 단정한 문장, "
         "오류를 숨긴 확정적 표현은 reject 하라. 계산된 상대적 순위와 가중치 변화를 구분하라. "
@@ -243,6 +269,7 @@ def verify(markdown: str, facts: dict, *, backend: str, runner=None) -> dict:
     if issues:
         return audit
     audit["errors"].extend(formula_conflict_errors(claims, facts))
+    audit["errors"].extend(report_cutoff_conflict_errors(claims, facts))
     try:
         verdicts = (runner or model_verdicts)(backend, markdown, facts, claims)
         returned = verdicts.get("claims", [])
