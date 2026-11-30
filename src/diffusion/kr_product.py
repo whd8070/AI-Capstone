@@ -257,24 +257,28 @@ def propose(strategy, profile, note, backend, agent):
         return result
 
 
-def generate(state, strategy, date, settings, engine, project, progress=None):
+def generate(state, strategy, date, settings, engine, project, progress=None, *, report_context=None):
     key = result_key(strategy, date, settings)
     previous = state.pop("product_result", None)
     state.pop("product_result_key", None)  # clear BEFORE call, including interrupted calls
     with trace.Trace("portfolio_generate", {**identity(strategy), "buy_date": str(date), **settings,
-                     "previous_buy_date": str(previous["buy_date"]) if previous else None}, model="stable") as tr:
+                     "previous_buy_date": str(previous["buy_date"]) if previous else None,
+                     **({"report_auto":report_context} if report_context else {})}, model="stable") as tr:
         def update(message):
             tr.step("portfolio_progress", trace.text(message))
             if progress:
                 progress(message)
         result = engine.portfolio_for_buy_date(project, date, pair_share=.5, report_share=.5,
                                                 formula=strategy["formula"], agent="local",
-                                                progress=update, min_weight_pct=validate_min_weight(strategy.get("min_weight_pct",0.)), **settings)
+                                                progress=update, min_weight_pct=validate_min_weight(strategy.get("min_weight_pct",0.)),
+                                                **({"report_snapshot_id":report_context["report_snapshot_id"]} if report_context else {}), **settings)
         if str(result["buy_date"]) != str(date) or result.get("formula") != strategy["formula"]:
             raise ValueError("계산 결과의 날짜 또는 수식이 요청과 다릅니다.")
         policy_pct = (result.get("allocation_policy") or {}).get("min_weight_pct", 0.)
         if policy_pct != strategy.get("min_weight_pct",0.):
             raise ValueError("계산 결과의 최소 편입 규칙이 요청과 다릅니다.")
+        if report_context and (result.get("report_snapshot") or {}).get("version") != report_context["report_snapshot_id"]:
+            raise ValueError("계산 데이터 버전이 요청과 다릅니다.")
         state["product_result"], state["product_result_key"] = result, key
         tr.finish("completed", trace.portfolio(result))
         return result
@@ -300,14 +304,15 @@ def explain(state, strategy, key, backend, engine, progress=None):
         return updated
 
 
-def research(strategy, start, end, settings, jobs, project, *, max_signals=None):
+def research(strategy, start, end, settings, jobs, project, *, max_signals=None, report_context=None):
     with trace.Trace("backtest", {**identity(strategy), "start": str(start), "end": str(end),
-                     **settings, "max_signals":max_signals}, model="stable") as tr:
+                     **settings, "max_signals":max_signals, **({"report_auto":report_context} if report_context else {})}, model="stable") as tr:
         if start >= end:
             raise ValueError("종료일은 시작일보다 뒤여야 합니다.")
         folder, launched = jobs.submit(project, dict(start=str(start), end=str(end), pair_share=.5,
                      report_share=.5, batch=128, sleeves=20, max_signals=max_signals,
                      formula=strategy["formula"], min_weight_pct=validate_min_weight(strategy.get("min_weight_pct",0.)),
+                     **({"report_snapshot_id":report_context["report_snapshot_id"]} if report_context else {}),
                      **settings), trace_envelope=tr.record)
         if launched:
             request_id = tr.record["request_id"]

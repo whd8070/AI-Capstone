@@ -41,6 +41,10 @@ def report_files(project):
     root = repository_root(project)
     base = root / 'agents' / 'collection' / 'data' / 'handoff'
     overlay = Path(project) / 'results' / 'kr_report_dashboard' / 'report_data'
+    from kr_report_snapshot import current
+    snapshot = current(project)
+    if snapshot is not None:
+        return dict(**snapshot, original=base/'daily_consensus.csv', overlay=overlay)
     return dict(
         consensus=overlay / 'daily_consensus_extended.csv' if (overlay / 'daily_consensus_extended.csv').exists() else base / 'daily_consensus.csv',
         compact=[base / 'reports_compact.jsonl', overlay / 'reports_compact_added.jsonl'],
@@ -49,8 +53,8 @@ def report_files(project):
     )
 
 
-def load_consensus(project):
-    path = report_files(project)['consensus']
+def load_consensus(project, *, snapshot=None):
+    path = (snapshot or report_files(project))['consensus']
     if not path.is_file():
         raise FileNotFoundError(f'Report consensus not found: {path}')
     df = pd.read_csv(path, encoding='utf-8-sig', dtype={'stock_code': str}, low_memory=False)
@@ -338,12 +342,14 @@ def write_json(path, obj):
         tmp.unlink(missing_ok=True)
 
 
-def output_dir(project, mode, start, end, pair_share, report_share, K, seed, formula=None, min_weight_pct=0.):
+def output_dir(project, mode, start, end, pair_share, report_share, K, seed, formula=None, min_weight_pct=0., report_snapshot_id=None):
     key = f'{mode}|{start}|{end}|p={pair_share:.8f}|r={report_share:.8f}|K={K}|seed={seed}'
     if formula:   # unchanged key without a formula keeps existing result folders valid
         key += f'|formula={formula}'
     if min_weight_pct:
         key += f'|min_weight_pct={float(min_weight_pct):.12g}'
+    if report_snapshot_id:
+        key += f'|report_snapshot={report_snapshot_id}'
     short = hashlib.sha256(key.encode()).hexdigest()[:12]
     path = Path(project) / 'results' / 'kr_report_dashboard' / mode / f'{start}_{end}_{short}'
     path.mkdir(parents=True, exist_ok=True)
@@ -353,7 +359,7 @@ def output_dir(project, mode, start, end, pair_share, report_share, K, seed, for
 def backtest(project, start, end, *, pair_share=.5, report_share=.5,
              K=128, seed=0, batch=128, threads=4, sleeves=20, fee_bps_side=20.,
              fetch=True, force=False, max_signals=None, require_repair=False, progress=None,
-             formula=None, min_weight_pct=0.):
+             formula=None, min_weight_pct=0., report_snapshot_id=None):
     import kr_pair_cpu as kr
     from kr_allocation_policy import validate_min_weight
     min_weight_pct = validate_min_weight(min_weight_pct)
@@ -388,7 +394,9 @@ def backtest(project, start, end, *, pair_share=.5, report_share=.5,
     if any(d not in features.map for d in decisions):
         features._ensure_boot(decisions[-1])
     model = kr.load_model(project, threads=threads)
-    consensus = load_consensus(project)
+    from kr_report_snapshot import capture, resolve, metadata
+    snapshot = resolve(project,report_snapshot_id) if report_snapshot_id else capture(project,report_files(project))
+    consensus = load_consensus(project,snapshot=snapshot)
     before_map, after_map, all_rows = {}, {}, []
     for i, d in enumerate(decisions):
         buy = days[i+1]
@@ -429,24 +437,24 @@ def backtest(project, start, end, *, pair_share=.5, report_share=.5,
     if min_weight_pct:
         fm['min_weight_pct'] = min_weight_pct
         fm['allocation_method'] = 'proportional_redistribution'
-    dest = output_dir(project, 'backtest', str(start.date()), str(end.date()), pair_share, report_share, K, seed, formula, min_weight_pct)
+    dest = output_dir(project, 'backtest', str(start.date()), str(end.date()), pair_share, report_share, K, seed, formula, min_weight_pct, snapshot['version'])
     for name, frame in [('nav_before.csv',pre_nav),('nav_after.csv',post_nav),
                         ('trades_before.csv',pre_trades),('trades_after.csv',post_trades),
                         ('daily_rank_weights.csv',pd.DataFrame(all_rows))]:
         frame.to_csv(dest/name, index=(name.startswith('nav_')), encoding='utf-8-sig')
-    write_json(dest/'metrics.json', dict(before=pm, after=fm, report_data=str(report_files(project)['consensus'])))
+    write_json(dest/'metrics.json', dict(before=pm, after=fm, report_data=str(snapshot['consensus']), report_snapshot=metadata(snapshot)))
     return dict(nav_before=pre_nav, nav_after=post_nav,
                 metrics_before=pm, metrics_after=fm,
-                comparison=pd.DataFrame(all_rows), path=dest)
+                comparison=pd.DataFrame(all_rows), path=dest, report_snapshot=metadata(snapshot))
 
 
-def compact_records(project, decision_date, buy_date, names, *, max_per_stock=3):
+def compact_records(project, decision_date, buy_date, names, *, max_per_stock=3, snapshot=None):
     """Extract only the compact rows required to explain this portfolio, without LLM re-extraction."""
     d, b = pd.Timestamp(decision_date), pd.Timestamp(buy_date)
     cutoff = b - pd.Timedelta(days=WINDOW_DAYS)
     wanted = set(names)
     found = {}
-    for p in report_files(project)['compact']:
+    for p in (snapshot or report_files(project))['compact']:
         if not p.exists():
             continue
         with p.open(encoding='utf-8-sig') as f:
@@ -957,7 +965,7 @@ def regenerate_portfolio_explanation(result, agent, *, progress=None):
 
 def portfolio_for_buy_date(project, buy_date, *, pair_share=.5, report_share=.5,
                            K=128, seed=0, batch=128, threads=4, fetch=True, force=False,
-                           require_repair=False, agent='local', progress=None, formula=None, min_weight_pct=0.):
+                           require_repair=False, agent='local', progress=None, formula=None, min_weight_pct=0., report_snapshot_id=None):
     import kr_pair_cpu as kr
     from kr_allocation_policy import validate_min_weight
     min_weight_pct = validate_min_weight(min_weight_pct)
@@ -995,7 +1003,9 @@ def portfolio_for_buy_date(project, buy_date, *, pair_share=.5, report_share=.5,
     step('model', '모델·피처 준비 완료')
     if progress:
         progress('K=128 시나리오와 위험 최적화 계산 중')
-    result = signal(market, features, model, decision, buy, load_consensus(project),
+    from kr_report_snapshot import capture, resolve, metadata
+    snapshot = resolve(project,report_snapshot_id) if report_snapshot_id else capture(project,report_files(project))
+    result = signal(market, features, model, decision, buy, load_consensus(project,snapshot=snapshot),
                     pair_share=pair_share, report_share=report_share,
                     K=K, seed=seed, batch=batch, require_repair=require_repair, formula=formula,
                     min_weight_pct=min_weight_pct)
@@ -1006,7 +1016,8 @@ def portfolio_for_buy_date(project, buy_date, *, pair_share=.5, report_share=.5,
     focus = sorted(result['comparison'],
                    key=lambda x:max(x['after_weight'], x['before_weight'], abs(x['weight_change'])),
                    reverse=True)[:15]
-    compact = compact_records(project, decision, buy, [x['stock_code'] for x in focus])
+    compact = compact_records(project, decision, buy, [x['stock_code'] for x in focus], snapshot=snapshot)
+    result['report_snapshot'] = metadata(snapshot)
     details = build_portfolio_explanation(result, compact, agent)
     step('explanation', '근거 정리·로컬 해설 완료')
     explanation = details['explanation']
@@ -1016,7 +1027,7 @@ def portfolio_for_buy_date(project, buy_date, *, pair_share=.5, report_share=.5,
     verification = details['verification']
     if progress:
         progress('결과 파일 저장 중')
-    dest = output_dir(project, 'portfolio', str(buy.date()), str(buy.date()), pair_share, report_share, K, seed, formula, min_weight_pct)
+    dest = output_dir(project, 'portfolio', str(buy.date()), str(buy.date()), pair_share, report_share, K, seed, formula, min_weight_pct, snapshot['version'])
     pd.DataFrame(result['comparison']).sort_values('after_weight', ascending=False).to_csv(
         dest/'ranks_and_weights.csv', index=False, encoding='utf-8-sig')
     with (dest/'reports_compact_needed.jsonl').open('w', encoding='utf-8') as f:
@@ -1038,7 +1049,13 @@ def portfolio_for_buy_date(project, buy_date, *, pair_share=.5, report_share=.5,
     return result
 
 
-def refresh_collection_to(project, decision_date, *, limit=30, max_cost=2.0, max_tokens=250000, download_only=False, progress=None, backend='codex'):
+def refresh_collection_to(project, decision_date, **kwargs):
+    from kr_report_snapshot import lock, root
+    with lock(root(project)/'collection.lock'):
+        return _refresh_collection_to(project,decision_date,**kwargs)
+
+
+def _refresh_collection_to(project, decision_date, *, limit=30, max_cost=2.0, max_tokens=250000, download_only=False, progress=None, backend='codex'):
     """Explicit opt-in: scrape ONLY dates not covered by existing handoff; extract at most limit.
 
     No new data is manufactured if services or Codex CLI are unavailable. The original
@@ -1071,7 +1088,7 @@ def refresh_collection_to(project, decision_date, *, limit=30, max_cost=2.0, max
     if progress:
         progress('PDF 다운로드', f'네이버 증권 리포트 확인: {start_s} ~ {end_s}')
     fetch_log = run_stage([sys.executable, '-u', 'naver_pdf_fetcher.py', '--universe', '--only', codes,
-                           '--since', start_s, '--until', end_s], cwd=collection,
+                           '--since', start_s, '--until', end_s, '--strict'], cwd=collection,
                           stage='PDF 다운로드', callback=progress)
     if download_only:
         return ('PDF 다운로드·캐시 확인 완료. 구조화 및 컨센서스 갱신은 수행하지 않았습니다. '
@@ -1091,9 +1108,11 @@ def refresh_collection_to(project, decision_date, *, limit=30, max_cost=2.0, max
     # Do not promote a partial report snapshot into a seemingly complete consensus.
     manifest_path = collection/'data'/'manifest.csv'
     original_reports = collection/'data'/'out'/'reports.jsonl'
-    if manifest_path.is_file() and original_reports.is_file():
-        with original_reports.open(encoding='utf-8-sig') as f:
-            extracted_ids = {str(json.loads(line)['nid']) for line in f if line.strip()}
+    if manifest_path.is_file():
+        extracted_ids = set()
+        if original_reports.is_file():
+            with original_reports.open(encoding='utf-8-sig') as f:
+                extracted_ids = {str(json.loads(line)['nid']) for line in f if line.strip()}
         with manifest_path.open(encoding='utf-8-sig',newline='') as f:
             wanted_rows = [row for row in csv.DictReader(f)
                            if row.get('stock_code') in set(TRAINED_TICKERS)
@@ -1129,26 +1148,11 @@ def refresh_collection_to(project, decision_date, *, limit=30, max_cost=2.0, max
                         records[str(c['nid'])] = c
                         added.append(c)
         if not added:
-            raise RuntimeError('No newly structured reports; current handoff remains unchanged. '
-                               'Check extraction limits/Codex login. '+extract_log)
+            return '신규 구조화 리포트 없음 · 기존 검증 데이터 유지.'
         all_records = sorted(records.values(), key=lambda r:(r['date'],r['stock_code'],str(r['nid'])))
         consensus = handoff.consensus_rows(all_records)
-        overlay = report_files(project)['overlay']
-        overlay.mkdir(parents=True,exist_ok=True)
-        # Persist all additions (including previous refreshes), not merely this run's delta.
-        base_ids = set()
-        base_file = (root/'agents'/'collection'/'data'/'handoff'/'reports_compact.jsonl')
-        if base_file.exists():
-            with base_file.open(encoding='utf-8-sig') as base_f:
-                for line in base_f:
-                    if line.strip():
-                        base_ids.add(str(json.loads(line)['nid']))
-        all_additions = [r for r in all_records if str(r['nid']) not in base_ids]
-        with (overlay/'reports_compact_added.jsonl').open('w',encoding='utf-8') as f:
-            for r in all_additions:
-                f.write(json.dumps(r,ensure_ascii=False)+'\n')
-        pd.DataFrame(consensus).to_csv(overlay/'daily_consensus_extended.csv', index=False,
-                                       encoding='utf-8-sig')
+        from kr_report_snapshot import publish
+        publish(project,pd.DataFrame(consensus),all_records)
         return (f'새 컴팩트 리포트 {len(added)}건 추가, 컨센서스 {len(consensus)}행을 로컬 오버레이로 갱신. '
                 f'추출 한도 {limit}건. 수집: {fetch_log[-180:]} 추출: {extract_log[-180:]}')
     finally:

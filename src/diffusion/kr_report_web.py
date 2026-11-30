@@ -16,7 +16,8 @@ import kr_report_engine as eng
 st.set_page_config(page_title='개미구조대', page_icon='📈', layout='wide')
 PROJECT = Path(__file__).resolve().parent
 
-from kr_product_web import PAGES, connection_page, remember_inputs, render
+from kr_product_web import PAGES, connection_page, data_settings, remember_inputs, render
+import kr_product as product
 remember_inputs()
 if st.session_state.pop("product_go_home", False):
     st.session_state["app_page"] = "home"
@@ -50,15 +51,11 @@ def display_agent(key):
 
 
 
-if page == "connection":
-    connection_page(PROJECT, get_llm_status)
-    st.stop()
-
 # Shared numerical settings; the strategy library is the single active formula.
 for setting, default in (("shared_threads", 4), ("shared_fee", 20.), ("shared_fetch", True)):
     st.session_state[setting] = st.session_state.get(setting, default)
 threads, fee, fetch = (st.session_state[x] for x in ("shared_threads", "shared_fee", "shared_fetch"))
-if page in ("portfolio", "research", "reports"):
+if page in ("portfolio", "research"):
     with st.sidebar.expander("계산 설정"):
         threads = st.number_input("CPU 스레드", min_value=1, max_value=32, step=1, key="shared_threads")
         fetch = st.checkbox("원격 시세 자동 다운로드/갱신", key="shared_fetch")
@@ -73,6 +70,16 @@ if page != "design":
             raise ValueError("유효 컨센서스 날짜 없음")
     except Exception:
         first = last = None
+if page == "connection":
+    connection_page(PROJECT,get_llm_status)
+    active=st.session_state.setdefault("product_active",dict(product.DEFAULT))
+    rows,_=product.list_versions(PROJECT)
+    if active["id"] not in {x["id"] for x in rows}:
+        product.activate(st.session_state,dict(product.DEFAULT))
+        active=st.session_state["product_active"]
+    data_settings(PROJECT,active,last.date() if last is not None else None,eng,connected_agents,display_agent,get_llm_status,
+                  dict(K=eng.FIXED_K,seed=eng.FIXED_SEED,threads=int(threads),fetch=bool(fetch)))
+    st.stop()
 render(PROJECT, first.date() if first is not None else None, last.date() if last is not None else None,
        eng, jobs, connected_agents, display_agent, threads=threads, fee=fee, fetch=fetch,
        page=page, get_llm_status=get_llm_status)

@@ -137,8 +137,11 @@ def iter_reports(stock_code, since, until):
     for page in range(MAX_PAGES):
         rows, has_next = parse_list_page(stock_code, since, until, page)
         yield from rows
-        if not rows or not has_next:
+        if not has_next:
             return
+        if not rows:
+            raise RuntimeError("리포트 페이지 누락")
+    raise RuntimeError("리포트 페이지 한도 초과: 수집 미완료")
 
 
 # ---------------------------------------------------------------- 저장
@@ -242,23 +245,28 @@ def load_universe():
     return json.loads(UNIVERSE.read_text(encoding="utf-8"))
 
 
-def fetch_universe(since=None, until=None, years=1, only=None):
+def fetch_universe(since=None, until=None, years=1, only=None, strict=False):
     """universe.json의 기업 전체(또는 only 목록)를 순서대로 수집. 한 기업이 실패해도 다음으로 넘어간다."""
     uni = load_universe()
     codes = [c for c in uni if not only or c in only]
     summary = []
+    errors = 0
     for i, code in enumerate(codes, 1):
         print(f"\n[{i}/{len(codes)}] {uni[code]} ({code})")
         try:
             res = fetch_reports(code, since, until, years)
             summary.append((code, uni[code], len(res["reports"]), len(res["failed"])))
+            errors += sum(x.get("error") != "PDF 첨부 없음" for x in res["failed"])
         except Exception as e:
             print(f"[error] {code}: {e}")
             summary.append((code, uni[code], 0, -1))
+            errors += 1
     print("\n== 수집 요약 (종목코드, 종목명, 보유 리포트, 실패/첨부없음)")
     for code, name, n, f in summary:
         print(f"  {code} {name:<12} {n:>5}건  {'오류' if f < 0 else f'{f}건'}")
     print(f"  합계 {sum(n for _, _, n, _ in summary)}건")
+    if strict and (errors or (only and set(codes)!=set(only))):
+        raise RuntimeError(f"리포트 수집 미완료: {errors}건 오류 또는 유니버스 불일치")
 
 
 def backfill_meta(verbose=True):
@@ -283,6 +291,7 @@ if __name__ == "__main__":
     ap.add_argument("--backfill-meta", action="store_true", help="manifest의 빈 목표가·투자의견 채우기")
     ap.add_argument("--inspect", metavar="종목", help="상세 API 응답 구조 출력(필드 이름 확인용)")
     ap.add_argument("--universe", action="store_true", help="universe.json의 대상 기업 전체 수집")
+    ap.add_argument("--strict", action="store_true", help="수집 오류 시 실패 종료")
     ap.add_argument("--only", help="--universe와 함께: 일부 종목코드만 (쉼표 구분)")
     ap.add_argument("--years", type=float, default=1, help="--since가 없을 때 몇 년치 (기본 1)")
     ap.add_argument("--since", help="시작일 YYYY-MM-DD")
@@ -295,7 +304,7 @@ if __name__ == "__main__":
         backfill_meta()
         raise SystemExit
     if a.universe:
-        fetch_universe(a.since, a.until, a.years, set(a.only.split(",")) if a.only else None)
+        fetch_universe(a.since, a.until, a.years, set(a.only.split(",")) if a.only else None, strict=a.strict)
         raise SystemExit
     for q in a.stocks:
         try:

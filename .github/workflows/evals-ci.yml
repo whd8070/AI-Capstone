@@ -13,6 +13,11 @@ on:
       - 'src/diffusion/kr_product.py'
       - 'src/diffusion/kr_product_web.py'
       - 'src/diffusion/kr_product_collection_web.py'
+      - 'src/diffusion/kr_report_auto.py'
+      - 'src/diffusion/kr_report_auto_worker.py'
+      - 'src/diffusion/kr_report_snapshot.py'
+      - 'src/diffusion/test_kr_report_auto.py'
+      - 'agents/collection/naver_pdf_fetcher.py'
       - 'src/diffusion/test_kr_product.py'
       - 'src/diffusion/test_kr_product_ui.py'
       - 'src/diffusion/kr_allocation_policy.py'
@@ -86,7 +91,7 @@ jobs:
         working-directory: src/diffusion
         run: |
           python -m py_compile kr_product.py kr_product_web.py kr_product_collection_web.py kr_allocation_policy.py kr_product_progress.py
-          python -m unittest -v test_kr_product test_kr_product_ui test_kr_allocation_policy
+          python -m unittest -v test_kr_product test_kr_product_ui test_kr_allocation_policy test_kr_report_auto
 
       - name: Formula-agent deterministic Evals (24 cases)
         run: python evals/run_formula_evals.py

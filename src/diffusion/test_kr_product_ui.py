@@ -21,7 +21,7 @@ if page == "connection":
     ui.connection_page(project, lambda: {
         "codex":{"ready":True,"state":"ready"},
         "claude":{"ready":False,"state":"not_installed","message":"not installed"}})
-elif page != "reports":
+else:
     ui.render(project, dt.date(2025,11,4), dt.date(2026,11,4), eng, None,
               lambda: ["codex"], lambda x: x, threads=4, fee=20., fetch=False, page=page)
 """
@@ -59,7 +59,8 @@ class ProductUITests(unittest.TestCase):
     def test_single_product_menu_and_fixed_chart(self):
         import pandas as pd
         self.assertNotIn("advanced", ui.PAGES)
-        self.assertIn("reports", ui.PAGES)
+        self.assertNotIn("reports", ui.PAGES)
+        self.assertIn("connection", ui.PAGES)
         chart = ui.performance_chart(pd.DataFrame({"기본 MOM+PAIR":[1.,1.1], "선택 전략":[1.,.9]},
                                      index=pd.to_datetime(["2026-01-01","2026-02-01"]))).to_dict()
         self.assertNotIn("params",chart)

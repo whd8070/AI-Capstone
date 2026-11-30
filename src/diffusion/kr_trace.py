@@ -195,6 +195,7 @@ def portfolio(r):
         agent_used=model_id(r.get("agent_used")), agent_warning=text(r.get("agent_warning")),
         explanation=text(r.get("explanation")), verification=verification(r.get("verification")),
         stage_seconds=r.get("stage_seconds"),
+        **({"report_snapshot": r["report_snapshot"]} if r.get("report_snapshot") else {}),
         **({"allocation_policy": r["allocation_policy"]} if r.get("allocation_policy") else {}),
         comparison=[_portfolio_comparison(row) for row in r.get("comparison", [])])
 
@@ -222,6 +223,9 @@ def prior_portfolio(state):
 
 def metrics(r):
     keys = ("total_return","annualized_return","sharpe","max_drawdown","annual_volatility","total_fees","decisions","trades","first_signal_date","last_mark_date")
-    return {side:{**{k:r.get("metrics_"+side, {}).get(k) for k in keys},
+    result = {side:{**{k:r.get("metrics_"+side, {}).get(k) for k in keys},
                   **{k:r["metrics_"+side][k] for k in ("min_weight_pct","allocation_method") if k in r.get("metrics_"+side,{})}}
             for side in ("before","after")}
+    if r.get("report_snapshot"):
+        result["report_snapshot"]=r["report_snapshot"]
+    return result

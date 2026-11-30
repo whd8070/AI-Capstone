@@ -9,7 +9,7 @@ from kr_report_collection import collection_plan
 
 
 def render(PROJECT, active, last, eng, connected_agents, display_agent, get_llm_status, settings):
-    st.title('리포트 데이터 업데이트')
+    st.markdown('#### 수동 리포트 데이터 업데이트')
     if st.session_state.get('collection_notice'):
         st.success(st.session_state.pop('collection_notice'))
     st.caption('새 증권사 리포트를 수집하고 분석 가능한 데이터로 변환합니다. PDF만 받으면 투자 신호는 갱신되지 않습니다.')
@@ -131,10 +131,15 @@ def render(PROJECT, active, last, eng, connected_agents, display_agent, get_llm_
                     latest_lines.append(f'[{stage}] {message}')
                     event_log.code('\n'.join(latest_lines[-18:]), language='text')
                 try:
+                    import kr_report_snapshot as snapshots
+                    before=snapshots.metadata(snapshots.capture(PROJECT,eng.report_files(PROJECT)))
+                    tr.step("report_snapshot_before",before)
                     msg = eng.refresh_collection_to(
                         PROJECT, until, limit=int(limit), max_cost=float(cost),
                         max_tokens=int(max_tokens), download_only=not extract,
                         progress=progress, backend=backend if extract else 'codex')
+                    after=snapshots.metadata(snapshots.capture(PROJECT,eng.report_files(PROJECT)))
+                    tr.step("report_snapshot_after",after)
                     if extract:
                         st.session_state.pop('product_result', None)
                         st.session_state.pop('product_result_key', None)
@@ -154,7 +159,7 @@ def render(PROJECT, active, last, eng, connected_agents, display_agent, get_llm_
                     status_box.update(label='리포트 처리 완료', state='complete', expanded=False)
                     st.session_state['collection_notice'] = msg
                     get_llm_status.clear()
-                    tr.finish('completed', {'message': trace.text(msg), 'portfolio': trace.portfolio(new_result) if extract and auto_portfolio else None})
+                    tr.finish('completed', {'message': trace.text(msg), 'snapshot_before':before, 'snapshot_after':after, 'snapshot_changed': before['version']!=after['version'], 'portfolio': trace.portfolio(new_result) if extract and auto_portfolio else None})
                     st.rerun()
                 except Exception as exc:
                     tr.finish('error', {'remaining_portfolio': trace.portfolio(st.session_state.get('product_result'))}, error=exc)

@@ -11,6 +11,7 @@ import altair as alt
 import streamlit as st
 
 import kr_product as product
+import kr_report_auto as report_auto
 import kr_product_progress as progress_ui
 import kr_formula_agent as agent
 import kr_formula_diag as diag
@@ -23,8 +24,7 @@ PAGES = {
     "design": "나만의 전략 만들기",
     "research": "과거 투자 성과 확인",
     "portfolio": "추천 종목·비중 받기",
-    "connection": "AI 연결 설정",
-    "reports": "리포트 데이터 업데이트",
+    "connection": "설정 · AI 연결 및 데이터",
 }
 TASKS = {
     "design": ("어떤 정보를 믿고 투자할지 정해 보세요.", "성향에 맞는 투자 기준을 제안받고 이름을 붙여 저장합니다.", "새 전략 만들기"),
@@ -62,7 +62,7 @@ def _connection_link(key):
 
 
 def connection_page(project, get_llm_status):
-    st.title("AI 연결 설정")
+    st.title("설정 · AI 연결 및 데이터")
     st.caption("AI에게 전략을 제안받거나 포트폴리오의 선정 이유를 설명받으려면 한 가지 AI를 연결하세요.")
     st.info("이미 연결된 모델이 있다면 추가 설치는 필요 없습니다. 계정 인증은 공식 CLI에서만 진행하며 이 화면에서 비밀번호나 토큰을 받지 않습니다.")
     if st.button("연결 상태 다시 확인", type="primary", key="product_connection_recheck"):
@@ -259,7 +259,10 @@ def _portfolio(project, active, default_day, settings, eng, jobs, connected_agen
                 with st.status("포트폴리오 계산 중", expanded=True) as status:
                     # Worker only receives a plain state dict, never Streamlit state.
                     local = {k:st.session_state.pop(k) for k in ("product_result","product_result_key") if k in st.session_state}
-                    _run_progress("portfolio", lambda report: product.generate(local, active, date, settings, eng, project, progress=report))
+                    context=report_auto.prepare(project,active,date,"portfolio",fetch=settings["fetch"])
+                    if context["reason"]=="queued":
+                        st.info("리포트 갱신을 백그라운드에서 시작했습니다. 이번 계산은 기존 검증 데이터로 진행합니다.")
+                    _run_progress("portfolio", lambda report: product.generate(local, active, date, settings, eng, project, progress=report,report_context=context))
                     st.session_state.update(local)
                     status.update(label="추천 종목 및 비중 계산 완료", state="complete", expanded=False)
             except Exception as exc:
@@ -267,6 +270,10 @@ def _portfolio(project, active, default_day, settings, eng, jobs, connected_agen
     result = product.matching_result(st.session_state, key)
     if result:
         st.caption(f"전략 {_label(active)} · 의사결정일 {result['decision_date']} → 매수일 {result['buy_date']}")
+        if result.get("report_snapshot"):
+            meta=result["report_snapshot"]
+            st.caption(f"계산에 사용한 리포트 데이터: {meta['latest_report_date']} · 버전 {meta['version'][:12]}")
+            _snapshot_notice(project,meta["version"])
         holdings = eng.display_portfolio_rows(result["comparison"], held_only=True)
         c1,c2,c3 = st.columns(3)
         c1.metric("편입 종목", len(holdings))
@@ -364,7 +371,10 @@ def _research(project, active, first, last, settings, jobs):
     if st.button("과거 성과 분석 시작", type="primary", disabled=start >= end, key="product_research_run", use_container_width=True):
         st.session_state.pop("product_job", None)
         try:
-            st.session_state["product_job"] = product.research(active, start, end, settings, jobs, project, max_signals=5 if smoke else None)
+            context=report_auto.prepare(project,active,end,"backtest",fetch=settings["fetch"],smoke=smoke)
+            if context["reason"]=="queued":
+                st.info("리포트 갱신은 별도로 실행되며 이번 백테스트 데이터 버전은 고정됩니다.")
+            st.session_state["product_job"] = product.research(active, start, end, settings, jobs, project, max_signals=5 if smoke else None,report_context=context)
         except Exception as exc:
             st.error(f"백테스트 시작 실패: {exc}")
     st.markdown("#### 2. 성과 분석 결과")
@@ -486,6 +496,9 @@ def _job_view(folder, jobs, request_id=None, historical=False):
             path = Path(state["result_path"])
             metrics = json.loads((path/"metrics.json").read_text(encoding="utf-8"))
             base, m = metrics["before"],metrics["after"]
+            if metrics.get("report_snapshot"):
+                meta=metrics["report_snapshot"]
+                st.caption(f"계산에 사용한 리포트 데이터: {meta['latest_report_date']} · 버전 {meta['version'][:12]}")
             st.caption(f"실제 평가 범위 {m.get('first_signal_date')} ~ {m.get('last_mark_date')}")
             if m.get("requested_end_date") != m.get("effective_end_date"):
                 st.info(f"종료일 조정: {m.get('requested_end_date')} → {m.get('effective_end_date')}")
@@ -620,9 +633,9 @@ def _home(project, first, last):
     st.markdown("#### AI를 연결하면 더 자세한 분석을 받을 수 있어요")
     st.write("Codex 또는 Claude를 연결해 투자 성향에 맞는 전략 제안과 독립 검증을 거친 종목 선정 이유를 확인하세요.")
     _connection_link("product_home_connect")
-    st.markdown("#### 투자 데이터 관리")
-    st.caption("새 증권사 리포트를 수집하고 AI로 구조화하여 최신 신호에 반영할 수 있습니다.")
-    st.button("리포트 데이터 업데이트", key="product_home_reports", on_click=go, args=("reports",))
+    st.markdown("#### 투자 데이터 상태")
+    data_status(project)
+    st.button("데이터 갱신 설정", key="product_home_reports", on_click=go, args=("connection",))
 
 
 def render(project, first, last, eng, jobs, connected_agents, display_agent, *, threads, fee, fetch, page="home", get_llm_status=None):
@@ -635,15 +648,9 @@ def render(project, first, last, eng, jobs, connected_agents, display_agent, *, 
     config = dict(K=eng.FIXED_K, seed=eng.FIXED_SEED, threads=int(threads), fetch=bool(fetch))
     if page == "design":
         _design(project, active, connected_agents, display_agent)
-    elif page == "reports":
-        if last is None:
-            st.error("기본 리포트 데이터를 읽을 수 없습니다. 설치 상태와 원본 데이터를 확인하세요.")
-            return
-        from kr_product_collection_web import render as collection
-        collection(project, active, last, eng, connected_agents, display_agent, get_llm_status, config)
     elif page in ("portfolio", "research"):
         if first is None or last is None:
-            st.error("리포트 데이터를 읽을 수 없어 계산할 수 없습니다. 리포트 데이터 업데이트 또는 설치 상태를 확인하세요.")
+            st.error("리포트 데이터를 읽을 수 없어 계산할 수 없습니다. 설정 또는 설치 상태를 확인하세요.")
             return
         if page == "portfolio":
             day = min(dt.date.today(), last + dt.timedelta(days=1))
@@ -652,3 +659,65 @@ def render(project, first, last, eng, jobs, connected_agents, display_agent, *, 
             _portfolio(project, active, day, config, eng, jobs, connected_agents, display_agent)
         else:
             _research(project, active, first, last, {**config, "fee_bps_side":float(fee)}, jobs)
+
+
+def _snapshot_notice(project,used_version):
+    from kr_report_snapshot import current
+    @st.fragment(run_every="5s")
+    def show():
+        try:
+            snap=current(project)
+            if snap and snap["version"]!=used_version:
+                st.info("새 검증 데이터가 준비되었습니다. 현재 결과는 이전 버전입니다. 최신 데이터로 다시 계산할 수 있습니다.")
+        except (OSError,ValueError,KeyError):
+            st.warning("최신 리포트 데이터 상태를 확인하지 못했습니다.")
+    show()
+
+
+def data_status(project):
+    cfg=report_auto.config(project)
+    st.caption("자동 갱신: "+{"off":"꺼짐","pdf":"PDF만","ai":"AI 구조화 허용"}[cfg["mode"]])
+    @st.fragment(run_every="5s")
+    def show():
+        from kr_report_snapshot import current
+        try:
+            snap=current(project)
+            if snap:
+                st.caption(f"검증된 리포트: {snap['latest_report_date']} · {snap['version'][:12]}")
+        except (OSError,ValueError,KeyError):
+            st.warning("리포트 상태 확인 실패")
+        state=report_auto.latest(project)
+        if report_auto.running(state):
+            st.info("신규 리포트 백그라운드 처리 중 · "+{"planning":"범위 확인","download":"PDF 수집","extract":"AI 구조화","validate_publish":"검증 및 반영"}.get(state.get("stage"),"시작 대기"))
+        elif state.get("status")=="failed":
+            st.warning("최근 자동 갱신 실패 · 기존 검증 데이터로 계산합니다. 설정에서 수동 점검할 수 있습니다.")
+        elif state.get("status")=="completed":
+            st.caption(f"최근 확인 범위 ~ {state.get('until')} · "+("신규 검증 데이터 반영" if state.get("snapshot_changed") else "기존 수치 유지"))
+        elif state.get("job_id") and state.get("status","queued") in ("running","queued"):
+            st.warning("이전 갱신 작업이 종료 상태를 남기지 못했습니다. 자동 제한 이후 재시도하거나 수동 점검할 수 있습니다.")
+    show()
+
+
+def data_settings(project,active,last,eng,connected_agents,display_agent,get_llm_status,settings):
+    st.divider()
+    st.subheader("자동 리포트 데이터 관리")
+    cfg=report_auto.config(project)
+    modes={"off":"자동 갱신 끄기","pdf":"필요할 때 PDF만 수집","ai":"필요할 때 PDF 수집 및 AI 구조화 허용"}
+    with st.form("auto_report_settings"):
+        mode=st.radio("자동 갱신 방식",list(modes),index=list(modes).index(cfg["mode"]),format_func=modes.get)
+        backend=st.selectbox("자동 구조화 AI",["codex","claude"],index=["codex","claude"].index(cfg["backend"]),format_func=str.title)
+        limit=st.number_input("1회 구조화 최대 건수",1,300,cfg["limit"])
+        tokens=st.number_input("Codex 완료 호출 토큰 중단 기준",10000,2000000,cfg["max_tokens"],step=10000)
+        cost=st.number_input("Claude 완료 호출 환산 비용 중단 기준 (USD)",.1,100.,float(cfg["max_cost"]),step=.5)
+        st.caption("기본은 꺼짐입니다. AI 허용은 선택한 CLI 사용량·요금이 발생할 수 있습니다. 미연결이면 PDF만 수집하고 기존 수치를 사용합니다. 자동 실행은 24시간에 1회 제한하며, 이 한도는 실제 요금 하드 캡이 아닙니다. 설정 변경은 다음 작업부터 적용됩니다.")
+        if st.form_submit_button("자동 갱신 설정 저장"):
+            report_auto.save_config(project,dict(mode=mode,backend=backend,limit=int(limit),max_tokens=int(tokens),max_cost=float(cost)))
+            st.success("설정 저장 완료")
+    data_status(project)
+    st.caption("REPORT를 사용하는 계산을 요청했을 때만 새 범위를 확인합니다. 현재 계산은 완료된 데이터 버전으로 진행하며 새 리포트 처리 때문에 기다리지 않습니다.")
+    if st.checkbox("수동 리포트 수집 및 문제 해결",key="product_show_manual_reports"):
+        if last is None:
+            st.info("기본 리포트 데이터가 필요합니다.")
+        else:
+            from kr_product_collection_web import render as collection
+            collection(project,active,last,eng,connected_agents,display_agent,get_llm_status,settings)
